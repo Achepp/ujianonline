@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+:root {
+  --se-primary: #6675f7;
+  --se-primary-hover: #5363ea;
+  --se-primary-soft: #eef0ff;
+  --se-canvas: #f4f6fc;
+  --se-surface: #ffffff;
+  --se-ink: #1e293b;
+  --se-muted: #52607a;
+  --se-border: #e6ebf5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--se-canvas);
+  color: var(--se-ink);
+  font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--se-primary);
+  outline-offset: 2px;
+}
+
+/* Tiptap Essay Editor styling */
+.tiptap-editor .ProseMirror {
+  min-height: 320px;
+  outline: none;
+  line-height: 1.75;
+  color: #1e293b;
+  font-size: 1rem;
+}
+
+.tiptap-editor .ProseMirror p {
+  margin: 0 0 0.85rem 0;
+}
+
+.tiptap-editor .ProseMirror ul {
+  list-style-type: disc;
+  padding-left: 1.5rem;
+  margin: 0.5rem 0 0.85rem 0;
+}
+
+.tiptap-editor .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.5rem;
+  margin: 0.5rem 0 0.85rem 0;
+}
+
+.tiptap-editor .ProseMirror p.is-editor-empty:first-child::before {
+  color: #94a3b8;
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.course-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
+}
+
+.course-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+
+.course-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.course-scroll::-webkit-scrollbar-thumb {
+  background-color: #cbd5e1;
+  border-radius: 9999px;
+}
+
+.course-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: #94a3b8;
+}

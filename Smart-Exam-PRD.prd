@@ -1,0 +1,861 @@
+# PRODUCT REQUIREMENTS DOCUMENT (PRD)
+# SMART EXAM – Online Essay Examination & Monitoring Platform
+
+**Versi:** 1.0  
+**Status:** Draft  
+**Platform:** Web Application  
+**Target Pengguna:** Mahasiswa dan Dosen  
+**Tech Stack:** Next.js, Supabase, shadcn/ui, Three.js
+
+---
+
+# 1. PRODUCT OVERVIEW
+
+## 1.1 Nama Produk
+
+**Smart Exam – Intelligent Essay Examination Platform**
+
+Smart Exam merupakan platform ujian online berbasis web yang memungkinkan dosen menyelenggarakan ujian esai untuk berbagai mata kuliah secara digital.
+
+Platform ini memiliki sistem pengawasan ujian secara real-time yang memungkinkan dosen memantau aktivitas mahasiswa selama ujian berlangsung.
+
+Selain itu, sistem dilengkapi dengan AI-assisted grading atau penilaian otomatis berbasis rubrik yang telah ditentukan dan dimasukkan oleh dosen ketika membuat soal ujian.
+
+## 1.2 Problem Statement
+
+Pelaksanaan ujian esai secara online memiliki beberapa permasalahan:
+
+1. Mahasiswa dapat melakukan copy-paste jawaban dari internet atau sumber lain.
+2. Mahasiswa dapat berpindah tab atau meninggalkan halaman ujian tanpa diketahui dosen.
+3. Dosen kesulitan memantau aktivitas seluruh mahasiswa secara bersamaan.
+4. Proses koreksi jawaban esai membutuhkan waktu yang cukup lama.
+5. Penilaian esai sering kali memiliki subjektivitas karena belum menggunakan rubrik penilaian yang terstruktur.
+6. Dosen membutuhkan satu platform untuk mengelola berbagai mata kuliah dan ujian.
+
+## 1.3 Product Vision
+
+Membangun platform ujian esai online yang aman, terpantau secara real-time, mudah digunakan, serta mampu membantu dosen melakukan penilaian secara otomatis berdasarkan rubrik penilaian yang telah ditentukan.
+
+# 2. PRODUCT OBJECTIVES
+
+Tujuan utama produk:
+
+- Menyediakan portal ujian untuk berbagai mata kuliah.
+- Memungkinkan mahasiswa mengerjakan ujian esai melalui browser.
+- Mendeteksi aktivitas copy-paste dan perpindahan halaman.
+- Menampilkan aktivitas mahasiswa secara real-time kepada dosen.
+- Memungkinkan dosen membuat, mengunggah, dan mengelola soal.
+- Menyediakan penilaian esai otomatis berdasarkan rubrik.
+- Menjaga kerahasiaan hasil penilaian agar mahasiswa tidak dapat melihat nilai.
+- Menyediakan riwayat ujian dan aktivitas mahasiswa sebagai dokumentasi.
+
+## 2.1 Success Metrics
+
+| Indikator | Target |
+|---|---|
+| Keberhasilan login | 99% |
+| Penyimpanan jawaban | Autosave setiap 2–5 detik |
+| Update monitoring | Maksimal 3 detik |
+| Akurasi pencatatan aktivitas | Minimal 98% pada browser yang didukung |
+| Ketersediaan sistem | 99,5% |
+| Kebocoran nilai kepada mahasiswa | 0 kasus |
+
+# 3. USER ROLES & ACCESS CONTROL
+
+Sistem memiliki dua role utama.
+
+## 3.1 Mahasiswa (Student)
+
+Mahasiswa memiliki akses untuk:
+
+- Melihat daftar mata kuliah yang tersedia.
+- Memilih mata kuliah yang akan diikuti.
+- Login menggunakan akun mahasiswa.
+- Melihat ujian yang tersedia.
+- Memasuki halaman pengerjaan ujian.
+- Membaca soal esai.
+- Menulis jawaban secara langsung.
+- Menyimpan jawaban secara otomatis.
+- Mengirim jawaban setelah selesai.
+
+Mahasiswa TIDAK BOLEH:
+
+- Melihat nilai ujian.
+- Melihat rubrik penilaian internal dosen.
+- Melihat jawaban mahasiswa lain.
+- Mengubah soal ujian.
+- Mengakses dashboard dosen.
+- Mengakses data monitoring.
+- Mengakses hasil penilaian otomatis.
+
+## 3.2 Dosen (Lecturer)
+
+Dosen memiliki akses untuk:
+
+- Login ke dashboard dosen.
+- Mengelola beberapa mata kuliah.
+- Menambahkan mahasiswa ke mata kuliah.
+- Membuat ujian.
+- Upload soal ujian.
+- Membuat soal esai secara manual.
+- Menambahkan rubrik penilaian setiap soal.
+- Menentukan jadwal ujian.
+- Menentukan durasi ujian.
+- Memantau seluruh mahasiswa yang sedang mengerjakan ujian.
+- Melihat aktivitas mahasiswa secara real-time.
+- Melihat jumlah pelanggaran.
+- Melihat progres pengerjaan setiap mahasiswa.
+- Melihat jawaban mahasiswa.
+- Melihat hasil penilaian otomatis.
+- Melakukan koreksi nilai secara manual.
+- Mengekspor hasil ujian.
+
+# 4. SYSTEM USER FLOW
+
+## 4.1 Student Flow
+
+1. Mahasiswa membuka website Smart Exam.
+2. Sistem menampilkan halaman pemilihan mata kuliah.
+3. Mahasiswa memilih mata kuliah yang sesuai.
+4. Mahasiswa melakukan login.
+5. Sistem memverifikasi akun dan keikutsertaan mahasiswa pada mata kuliah tersebut.
+6. Sistem menampilkan ujian yang tersedia.
+7. Mahasiswa memilih ujian.
+8. Sistem menampilkan instruksi ujian.
+9. Mahasiswa menekan tombol Mulai Ujian.
+10. Sistem memulai timer.
+11. Mahasiswa mengerjakan soal esai.
+12. Sistem melakukan autosave.
+13. Sistem mencatat aktivitas mencurigakan.
+14. Mahasiswa mengirim jawaban.
+15. Sistem menyimpan jawaban dan mengakhiri sesi ujian.
+16. Mahasiswa mendapatkan notifikasi bahwa ujian berhasil dikumpulkan.
+
+**Catatan:** Mahasiswa tidak mendapatkan informasi nilai, baik setelah mengumpulkan ujian maupun ketika membuka kembali halaman ujian.
+
+## 4.2 Lecturer Flow
+
+1. Dosen membuka website Smart Exam.
+2. Dosen login.
+3. Sistem mengarahkan dosen ke dashboard.
+4. Dosen memilih mata kuliah.
+5. Dosen membuat ujian baru.
+6. Dosen mengunggah soal atau membuat soal secara manual.
+7. Dosen memasukkan rubrik penilaian untuk setiap soal.
+8. Dosen menentukan waktu dan durasi ujian.
+9. Dosen mempublikasikan ujian.
+10. Mahasiswa mulai mengerjakan ujian.
+11. Dosen membuka halaman Live Monitoring.
+12. Dosen memantau aktivitas mahasiswa.
+13. Dosen dapat membuka detail mahasiswa.
+14. Setelah ujian selesai, sistem memproses penilaian otomatis.
+15. Dosen melihat hasil penilaian dan dapat melakukan revisi manual.
+16. Dosen dapat mengunduh hasil penilaian.
+
+# 5. FUNCTIONAL REQUIREMENTS
+
+## 5.1 Landing Page & Course Selection
+
+Ketika website dibuka, mahasiswa akan melihat halaman pemilihan mata kuliah.
+
+Fitur:
+
+- Daftar mata kuliah.
+- Nama mata kuliah.
+- Kode mata kuliah.
+- Nama dosen pengampu.
+- Status ujian.
+- Tombol pilih mata kuliah.
+- Informasi jadwal ujian.
+
+Contoh tampilan:
+
+| Mata Kuliah | Dosen | Status |
+|---|---|---|
+| Digital Marketing | Dosen A | Ujian tersedia |
+| Sistem Informasi | Dosen B | Belum tersedia |
+| E-Commerce | Dosen C | Ujian berlangsung |
+
+Mata kuliah yang dipilih menjadi konteks login mahasiswa.
+
+## 5.2 Authentication System
+
+Menggunakan Supabase Auth.
+
+Fitur:
+
+- Login mahasiswa.
+- Login dosen.
+- Logout.
+- Validasi role.
+- Validasi keanggotaan mata kuliah.
+- Session management.
+- Proteksi halaman berdasarkan role.
+
+Ketentuan:
+
+- Mahasiswa hanya dapat mengakses mata kuliah yang diikutinya.
+- Dosen hanya dapat mengelola mata kuliah yang menjadi tanggung jawabnya.
+- Semua akses data harus diverifikasi di server.
+- Role tidak boleh ditentukan hanya berdasarkan input dari browser.
+
+## 5.3 Exam Management (Lecturer)
+
+Dosen dapat membuat ujian baru.
+
+Informasi ujian:
+
+- Nama ujian.
+- Mata kuliah.
+- Deskripsi ujian.
+- Instruksi pengerjaan.
+- Tanggal mulai.
+- Tanggal berakhir.
+- Durasi ujian.
+- Jumlah soal.
+- Status ujian.
+- Pengaturan monitoring.
+
+Status ujian:
+
+- Draft.
+- Scheduled.
+- Published.
+- Ongoing.
+- Completed.
+- Archived.
+
+Fitur upload soal:
+
+- Upload PDF.
+- Upload DOCX.
+- Input soal secara manual.
+- Menambahkan beberapa soal dalam satu ujian.
+- Mengatur bobot setiap soal.
+
+Sistem harus mendukung proses ekstraksi dokumen agar soal dapat dikelola dalam format terstruktur.
+
+## 5.4 Rubric-Based Assessment
+
+Ini merupakan salah satu fitur inti Smart Exam.
+
+Setiap soal esai harus memiliki rubrik penilaian.
+
+**Contoh soal:**  
+Jelaskan bagaimana strategi digital marketing dapat meningkatkan penjualan perusahaan.
+
+**Rubrik penilaian:**
+
+| Kriteria | Bobot |
+|---|---:|
+| Pemahaman konsep | 30 |
+| Analisis permasalahan | 30 |
+| Relevansi contoh | 20 |
+| Struktur jawaban | 10 |
+| Argumentasi | 10 |
+| Total | 100 |
+
+Sistem melakukan penilaian dengan mempertimbangkan:
+
+- Kesesuaian jawaban dengan pertanyaan.
+- Kelengkapan konsep.
+- Kedalaman analisis.
+- Ketepatan argumentasi.
+- Relevansi contoh.
+- Kualitas penjelasan.
+
+Output penilaian:
+
+- Nilai per kriteria.
+- Total nilai.
+- Alasan pemberian nilai.
+- Catatan evaluasi.
+- Confidence atau tingkat keyakinan penilaian.
+
+Ketentuan:
+
+- Rubrik hanya dapat diakses dosen dan sistem penilaian.
+- Mahasiswa tidak dapat melihat rubrik internal.
+- Nilai tidak ditampilkan pada dashboard mahasiswa.
+- Dosen dapat mengubah nilai otomatis.
+- Semua perubahan nilai harus memiliki audit log.
+
+**Catatan teknis:** Penilaian otomatis dapat menggunakan LLM melalui backend. AI harus menghasilkan penilaian berdasarkan rubrik, bukan sekadar mencocokkan kata kunci. Hasil AI sebaiknya berstatus draft sampai dikonfirmasi dosen.
+
+## 5.5 Student Exam Interface
+
+Halaman ujian mahasiswa harus memiliki desain sederhana dan fokus.
+
+Komponen:
+
+1. Header ujian.
+2. Nama mata kuliah.
+3. Nama ujian.
+4. Timer countdown.
+5. Nomor soal.
+6. Konten pertanyaan.
+7. Text editor untuk jawaban.
+8. Indikator autosave.
+9. Tombol soal sebelumnya.
+10. Tombol soal berikutnya.
+11. Tombol submit ujian.
+
+Fitur editor:
+
+- Bold.
+- Italic.
+- Bullet list.
+- Numbering.
+- Paragraph.
+- Undo dan redo.
+
+Ketentuan:
+
+- Jawaban tersimpan otomatis.
+- Jawaban dapat dilanjutkan selama sesi ujian masih aktif.
+- Timer harus divalidasi oleh server.
+- Ketika waktu habis, sistem otomatis mengunci dan mengumpulkan jawaban yang telah tersimpan.
+- Setelah submit, mahasiswa tidak dapat mengedit jawaban.
+
+## 5.6 Anti-Cheating Detection System
+
+Fitur ini bertujuan mendeteksi aktivitas yang berpotensi melanggar aturan ujian.
+
+### A. Copy-Paste Detection
+
+Sistem mendeteksi:
+
+- Copy (Ctrl+C).
+- Paste (Ctrl+V).
+- Cut (Ctrl+X).
+- Context menu.
+- Paste menggunakan mouse.
+- Drag and drop teks.
+
+Ketika terdeteksi:
+
+1. Sistem mencatat aktivitas.
+2. Sistem menyimpan waktu kejadian.
+3. Sistem mencatat jenis aktivitas.
+4. Sistem mengirimkan event ke dashboard dosen.
+5. Dashboard dosen menampilkan notifikasi.
+
+### B. Tab Switching Detection
+
+Sistem menggunakan Browser Visibility API untuk mendeteksi:
+
+- Mahasiswa berpindah tab.
+- Mahasiswa meminimalkan browser.
+- Mahasiswa berpindah aplikasi.
+- Mahasiswa meninggalkan halaman ujian.
+
+Ketika halaman menjadi tidak aktif:
+
+- Catat waktu kejadian.
+- Catat durasi halaman tidak aktif.
+- Tambahkan jumlah aktivitas terdeteksi.
+- Kirim event ke dashboard dosen.
+
+### C. Fullscreen Monitoring
+
+Sistem menyediakan mode fullscreen ketika ujian berlangsung.
+
+Jika mahasiswa keluar dari fullscreen:
+
+- Sistem mendeteksi perubahan fullscreen.
+- Sistem mencatat aktivitas.
+- Dosen mendapatkan notifikasi.
+
+### D. Activity Log
+
+Semua aktivitas disimpan ke database.
+
+Contoh:
+
+| Waktu | Mahasiswa | Aktivitas |
+|---|---|---|
+| 09:15:10 | Mahasiswa A | Copy detected |
+| 09:16:22 | Mahasiswa A | Tab switched |
+| 09:17:05 | Mahasiswa B | Fullscreen exited |
+| 09:18:40 | Mahasiswa C | Paste detected |
+
+### E. Activity Severity
+
+Klasifikasi aktivitas:
+
+- Low: membuka context menu.
+- Medium: copy atau paste.
+- High: meninggalkan halaman ujian berulang kali.
+
+**Catatan penting:** Browser tidak memungkinkan website menjamin pemblokiran seluruh copy-paste atau mendeteksi semua aktivitas di luar browser. Karena itu, fitur ini harus diposisikan sebagai sistem deteksi aktivitas, bukan sistem anti-kecurangan yang 100% kebal. Aktivitas yang terdeteksi juga bukan bukti otomatis bahwa mahasiswa melakukan kecurangan.
+
+## 5.7 Lecturer Live Monitoring Dashboard
+
+Ini adalah fitur utama untuk dosen.
+
+Dosen dapat melihat semua mahasiswa yang sedang mengerjakan ujian secara real-time.
+
+Informasi dashboard:
+
+- Total mahasiswa terdaftar.
+- Mahasiswa sedang mengerjakan.
+- Mahasiswa sudah mengumpulkan.
+- Mahasiswa belum mulai.
+- Mahasiswa memiliki aktivitas yang perlu ditinjau.
+- Jumlah aktivitas terdeteksi.
+- Rata-rata progres pengerjaan.
+
+Contoh tabel monitoring:
+
+| Mahasiswa | Progress | Status | Activity |
+|---|---:|---|---:|
+| Andi | 80% | Online | 0 |
+| Budi | 50% | Online | 2 |
+| Citra | 100% | Submitted | 0 |
+| Deni | 30% | Inactive | 3 |
+
+Status mahasiswa:
+
+- Not Started.
+- In Progress.
+- Active.
+- Inactive.
+- Submitted.
+- Time Expired.
+
+### Detail Monitoring Mahasiswa
+
+Ketika dosen mengklik salah satu mahasiswa, sistem menampilkan:
+
+- Nama mahasiswa.
+- NIM.
+- Mata kuliah.
+- Waktu mulai ujian.
+- Sisa waktu.
+- Progress pengerjaan.
+- Soal yang sedang dikerjakan.
+- Status autosave.
+- Riwayat aktivitas.
+- Jumlah aktivitas terdeteksi.
+- Timeline aktivitas.
+
+### Real-Time Update
+
+Gunakan Supabase Realtime untuk memperbarui:
+
+- Status mahasiswa.
+- Progress pengerjaan.
+- Aktivitas copy-paste.
+- Perpindahan tab.
+- Status fullscreen.
+- Submit ujian.
+
+Monitoring hanya menampilkan mahasiswa yang memiliki sesi ujian aktif dan telah terautentikasi.
+
+## 5.8 Automatic Grading Dashboard
+
+Setelah ujian selesai, sistem menjalankan penilaian otomatis.
+
+Dashboard dosen menampilkan:
+
+- Nama mahasiswa.
+- Soal.
+- Jawaban mahasiswa.
+- Nilai setiap kriteria.
+- Total nilai.
+- Feedback AI.
+- Status penilaian.
+- Tombol revisi nilai.
+
+Status penilaian:
+
+- Pending.
+- Processing.
+- AI Graded.
+- Needs Review.
+- Approved.
+
+Dosen menjadi pihak yang memiliki otoritas akhir atas nilai.
+
+# 6. UI/UX REQUIREMENTS
+
+## 6.1 Design Direction
+
+Konsep desain:
+
+**Modern Academic Dashboard – Minimalist, Professional, Clean.**
+
+Karakteristik:
+
+- Tampilan profesional.
+- Minimalis.
+- Fokus pada keterbacaan.
+- Navigasi sederhana.
+- Responsif.
+- Tidak banyak elemen dekoratif pada halaman ujian.
+
+Warna utama:
+
+- Primary: Indigo / Blue.
+- Background: White / Slate.
+- Success: Green.
+- Warning: Amber.
+- Danger: Red.
+- Neutral: Gray.
+
+## 6.2 Halaman Mahasiswa
+
+1. Course Selection.
+2. Login.
+3. Student Dashboard.
+4. Exam Instruction.
+5. Exam Workspace.
+6. Submission Confirmation.
+
+## 6.3 Halaman Dosen
+
+1. Lecturer Login.
+2. Lecturer Dashboard.
+3. Course Management.
+4. Exam Management.
+5. Question Builder.
+6. Rubric Builder.
+7. Live Monitoring.
+8. Student Monitoring Detail.
+9. Grading Dashboard.
+10. Reports & Export.
+
+## 6.4 Penggunaan Three.js
+
+Three.js digunakan sebagai elemen visual pendukung, bukan komponen utama sistem ujian.
+
+Implementasi yang direkomendasikan:
+
+- 3D animated background pada landing page.
+- Visualisasi objek akademik interaktif.
+- Elemen dekoratif pada halaman login.
+
+Three.js tidak perlu dimuat di halaman pengerjaan ujian agar performa tetap ringan dan mahasiswa dapat fokus mengerjakan soal.
+
+# 7. TECHNICAL ARCHITECTURE
+
+## 7.1 Technology Stack
+
+| Teknologi | Fungsi |
+|---|---|
+| Next.js | Frontend dan backend application |
+| TypeScript | Type safety |
+| Supabase Auth | Authentication |
+| Supabase PostgreSQL | Database |
+| Supabase Realtime | Live monitoring |
+| Supabase Storage | Upload dokumen soal |
+| Supabase RLS | Database security |
+| shadcn/ui | UI components |
+| Tailwind CSS | Styling |
+| Three.js | 3D visual elements |
+| Tiptap | Rich text editor |
+| Zod | Input validation |
+| React Hook Form | Form management |
+| AI API | Automatic essay grading |
+
+## 7.2 Application Architecture
+
+Arsitektur sistem:
+
+Browser mahasiswa/dosen → Next.js Application → Server-side API → Supabase.
+
+Komponen:
+
+1. Frontend: Next.js App Router.
+2. Backend: Next.js Route Handlers / Server Actions.
+3. Authentication: Supabase Auth.
+4. Database: PostgreSQL.
+5. Real-time communication: Supabase Realtime.
+6. File management: Supabase Storage.
+7. AI grading: Backend AI service.
+
+Semua proses penilaian harus dijalankan di server, bukan langsung dari browser mahasiswa.
+
+## 7.3 Database Schema
+
+Tabel utama:
+
+### users
+- id
+- full_name
+- email
+- role
+- student_number
+- created_at
+
+### courses
+- id
+- course_name
+- course_code
+- lecturer_id
+- description
+- created_at
+
+### course_members
+- id
+- course_id
+- student_id
+- enrollment_status
+
+### exams
+- id
+- course_id
+- title
+- description
+- instructions
+- duration_minutes
+- start_time
+- end_time
+- status
+- created_at
+
+### questions
+- id
+- exam_id
+- question_text
+- question_type
+- question_order
+- weight
+
+### rubrics
+- id
+- question_id
+- criterion_name
+- description
+- max_score
+- evaluation_guidelines
+
+### exam_sessions
+- id
+- exam_id
+- student_id
+- started_at
+- submitted_at
+- expires_at
+- status
+- last_active_at
+
+### answers
+- id
+- session_id
+- question_id
+- answer_text
+- last_saved_at
+- submitted_at
+
+### activity_logs
+- id
+- session_id
+- activity_type
+- activity_details
+- occurred_at
+- severity
+
+### grades
+- id
+- session_id
+- total_score
+- grading_status
+- ai_feedback
+- reviewed_by
+- approved_at
+
+### grade_details
+- id
+- grade_id
+- question_id
+- rubric_id
+- score
+- feedback
+
+### audit_logs
+- id
+- user_id
+- action
+- entity_type
+- entity_id
+- metadata
+- created_at
+
+## 7.4 Database Security
+
+Supabase Row Level Security (RLS) wajib diaktifkan pada seluruh tabel yang menyimpan data sensitif.
+
+Aturan:
+
+1. Mahasiswa hanya dapat membaca mata kuliah yang diikutinya.
+2. Mahasiswa hanya dapat membaca soal ujian yang diizinkan.
+3. Mahasiswa hanya dapat menulis jawaban miliknya sendiri.
+4. Mahasiswa tidak boleh membaca tabel grades.
+5. Mahasiswa tidak boleh membaca rubrik internal.
+6. Dosen hanya dapat mengakses mata kuliah yang dikelolanya.
+7. Dosen hanya dapat memantau mahasiswa pada mata kuliahnya.
+8. Perubahan nilai hanya dapat dilakukan oleh dosen yang berwenang.
+9. Service Role Key hanya boleh digunakan di server.
+10. Upload soal harus divalidasi berdasarkan role dan kepemilikan mata kuliah.
+
+RLS harus diterapkan dengan mempertimbangkan relasi tabel, bukan hanya menyembunyikan menu di frontend.
+
+# 8. NON-FUNCTIONAL REQUIREMENTS
+
+## 8.1 Performance
+
+- Halaman ujian harus ringan.
+- Autosave harus berjalan tanpa mengganggu pengetikan.
+- Monitoring harus memiliki latensi rendah.
+- Realtime subscription harus dioptimalkan.
+- Three.js tidak boleh memperlambat halaman ujian.
+
+## 8.2 Reliability
+
+- Jawaban harus tersimpan secara berkala.
+- Sistem harus dapat memulihkan sesi setelah koneksi terputus.
+- Timer harus berbasis waktu server.
+- Submit harus bersifat idempotent agar tidak terjadi pengumpulan ganda.
+- Sistem harus menangani mahasiswa yang kehilangan koneksi internet.
+
+## 8.3 Security
+
+- Authentication wajib.
+- Authorization berbasis role.
+- RLS wajib.
+- Validasi backend wajib.
+- Proteksi terhadap SQL injection.
+- Proteksi terhadap XSS.
+- Rate limiting untuk endpoint penting.
+- Proteksi terhadap akses nilai tanpa izin.
+- Audit log untuk perubahan data sensitif.
+
+## 8.4 Privacy
+
+- Data mahasiswa hanya dapat diakses pihak berwenang.
+- Aktivitas monitoring hanya digunakan untuk kepentingan ujian.
+- Riwayat aktivitas memiliki kebijakan retensi.
+- Mahasiswa mendapatkan informasi bahwa aktivitas browser selama ujian dicatat.
+
+# 9. EDGE CASES
+
+Sistem wajib menangani kondisi berikut:
+
+1. Mahasiswa kehilangan koneksi internet ketika ujian berlangsung.
+2. Browser mahasiswa tertutup secara tidak sengaja.
+3. Mahasiswa melakukan refresh halaman.
+4. Mahasiswa mencoba login dari dua perangkat.
+5. Timer habis ketika mahasiswa sedang mengetik.
+6. Mahasiswa mengklik submit berulang kali.
+7. Dosen mengubah soal ketika ujian sedang berlangsung.
+8. AI grading mengalami kegagalan.
+9. Supabase Realtime terputus.
+10. Mahasiswa berpindah tab secara tidak sengaja.
+11. Mahasiswa membuka ulang halaman setelah koneksi kembali.
+12. Mahasiswa mencoba mengakses URL hasil penilaian secara langsung.
+
+Semua kasus tersebut harus ditangani dengan mekanisme recovery dan validasi server.
+
+# 10. MVP DEVELOPMENT PRIORITY
+
+Pengembangan dilakukan secara bertahap.
+
+## Phase 1 – Core Platform
+
+Prioritas wajib:
+
+- Landing page.
+- Course selection.
+- Login mahasiswa dan dosen.
+- Role-based access control.
+- Course management.
+- Exam management.
+- Question builder.
+- Rubric builder.
+- Student exam interface.
+- Autosave.
+- Submit examination.
+
+## Phase 2 – Monitoring System
+
+- Live monitoring dashboard.
+- Student activity tracking.
+- Copy-paste detection.
+- Tab switching detection.
+- Fullscreen monitoring.
+- Activity log.
+- Student monitoring detail.
+- Realtime notification.
+
+## Phase 3 – AI Grading
+
+- AI grading integration.
+- Rubric-based evaluation.
+- Automatic scoring.
+- Feedback generation.
+- Lecturer review.
+- Manual score adjustment.
+- Grading report.
+
+## Phase 4 – Advanced Features
+
+- Import mahasiswa menggunakan Excel.
+- Import soal dari DOCX/PDF.
+- Export nilai.
+- Exam analytics.
+- Multi-course management.
+- Audit reporting.
+- Advanced monitoring.
+
+# 11. ACCEPTANCE CRITERIA
+
+Produk dinyatakan memenuhi MVP apabila:
+
+### Mahasiswa
+- Dapat memilih mata kuliah.
+- Dapat login sesuai akun.
+- Dapat mengerjakan soal esai.
+- Jawaban tersimpan otomatis.
+- Sistem mencatat aktivitas copy-paste.
+- Sistem mencatat perpindahan tab.
+- Sistem mengirimkan jawaban ketika waktu habis.
+- Mahasiswa tidak dapat mengakses nilai.
+
+### Dosen
+- Dapat membuat beberapa mata kuliah.
+- Dapat membuat dan mengunggah soal.
+- Dapat memasukkan rubrik penilaian.
+- Dapat mempublikasikan ujian.
+- Dapat memantau mahasiswa secara real-time.
+- Dapat melihat aktivitas yang perlu ditinjau.
+- Dapat melihat jawaban mahasiswa.
+- Dapat melihat hasil AI grading.
+- Dapat mengubah dan menyetujui nilai.
+
+### Sistem
+- Seluruh data terlindungi oleh RLS.
+- Data jawaban tersimpan dengan benar.
+- Monitoring dapat diperbarui secara real-time.
+- Nilai tidak dapat diakses oleh mahasiswa melalui API.
+- Sistem dapat menangani gangguan koneksi.
+
+# 12. FINAL PRODUCT DEFINITION
+
+Smart Exam merupakan platform ujian esai online dengan tiga kemampuan utama:
+
+**1. Digital Examination**  
+Portal ujian online untuk berbagai mata kuliah dengan sistem login dan pengerjaan esai.
+
+**2. Real-Time Examination Monitoring**  
+Sistem pemantauan aktivitas mahasiswa yang memungkinkan dosen mengetahui mahasiswa yang sedang mengerjakan ujian, progres pengerjaan, perpindahan tab, dan aktivitas copy-paste.
+
+**3. Intelligent Essay Grading**  
+Sistem penilaian otomatis menggunakan AI berdasarkan rubrik penilaian yang dibuat dosen, dengan kontrol akhir tetap berada pada dosen.
+
+**Product Goal:**  
+Menciptakan pengalaman ujian digital yang terstruktur, transparan dalam proses pengawasan, efisien dalam penilaian, dan aman dalam pengelolaan data akademik.
+
+---
+
+**END OF PRODUCT REQUIREMENTS DOCUMENT**
