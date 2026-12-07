@@ -2,7 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ContourWavesCanvas } from "@/components/three/ContourWavesCanvas";
 import { BrandMark } from "@/components/ui/BrandMark";
 import { Button } from "@/components/ui/primitives";
@@ -24,7 +24,6 @@ interface CourseBrief {
 }
 
 function LoginFormContent() {
-  const router = useRouter();
   const searchParams = useSearchParams();
   const initialRole =
     searchParams.get("role") === "lecturer" ? "lecturer" : "student";
@@ -62,6 +61,8 @@ function LoginFormContent() {
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           identifier: role === "student" ? nimUsername : email,
@@ -71,16 +72,20 @@ function LoginFormContent() {
           expectedRole: role,
         }),
       });
-      const data = await res.json();
+      let data: { error?: string; redirectTo?: string } = {};
+      try {
+        data = await res.json();
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
         setError(data.error ?? "Login gagal. Periksa kembali akun Anda.");
         setSubmitting(false);
         return;
       }
-      router.push(
+      window.location.assign(
         data.redirectTo || (role === "lecturer" ? "/lecturer" : "/student")
       );
-      router.refresh();
     } catch {
       setError("Koneksi terputus. Silakan coba lagi.");
       setSubmitting(false);

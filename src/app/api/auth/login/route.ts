@@ -198,14 +198,18 @@ export async function POST(request: Request) {
       metadata: { role: profile.role, courseId: courseId ?? null },
     });
 
-    return NextResponse.json({
-      user: profile,
-      redirectTo: profile.role === "lecturer" ? "/lecturer" : "/student",
-    });
-  } catch {
     return NextResponse.json(
-      { error: "Terjadi kesalahan saat memproses login." },
-      { status: 500 }
+      {
+        user: profile,
+        redirectTo: profile.role === "lecturer" ? "/lecturer" : "/student",
+      },
+      { headers: { "Cache-Control": "no-store" } }
     );
+  } catch (err) {
+    const message =
+      err instanceof Error && err.message.includes("Konfigurasi Supabase")
+        ? err.message
+        : "Terjadi kesalahan saat memproses login.";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
