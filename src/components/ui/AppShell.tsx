@@ -114,7 +114,7 @@ export function AppShell({
   return (
     <div
       className={cn(
-        "relative z-10 w-full",
+        "relative z-10 w-full overflow-x-hidden",
         lockViewport ? "h-dvh overflow-hidden" : "min-h-screen",
         framed ? "p-3 sm:p-5 lg:p-8" : "bg-[#EEF1FA] p-2 sm:p-4 lg:p-6"
       )}
@@ -176,38 +176,38 @@ export function AppShell({
         >
           {/* Top Header */}
           <header className="mb-5 flex shrink-0 flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-1 items-center gap-3">
+            <div className="flex items-center gap-3 lg:hidden">
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
                 aria-label="Buka menu navigasi"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F4F6FC] text-[#1E293B] hover:bg-[#EEF0FF] lg:hidden"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#F4F6FC] text-[#1E293B] hover:bg-[#EEF0FF]"
               >
                 <Menu className="h-5 w-5" />
               </button>
 
-              {onSearchChange !== undefined ? (
-                <label className="relative flex w-full max-w-md items-center">
-                  <Search
-                    className="pointer-events-none absolute left-4 h-4 w-4 text-[#7A87A1]"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="search"
-                    value={searchValue ?? ""}
-                    onChange={(e) => onSearchChange(e.target.value)}
-                    placeholder={searchPlaceholder}
-                    className="h-11 w-full rounded-full border border-slate-100 bg-[#F7F9FD] pl-11 pr-4 text-sm text-[#1E293B] placeholder:text-[#7A87A1] shadow-[0_4px_16px_-8px_rgba(30,41,59,0.12)] transition-colors focus:border-[#6675F7] focus:bg-white focus:outline-none"
-                  />
-                </label>
-              ) : (
-                <div className="lg:hidden">
-                  <BrandMark href={brandHref} />
-                </div>
+              {onSearchChange === undefined && (
+                <BrandMark href={brandHref} />
               )}
             </div>
 
-            <div className="flex items-center gap-3">
+            {onSearchChange !== undefined && (
+              <label className="relative order-last flex w-full items-center sm:order-none sm:min-w-0 sm:flex-1 sm:max-w-md">
+                <Search
+                  className="pointer-events-none absolute left-4 h-4 w-4 text-[#7A87A1]"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchValue ?? ""}
+                  onChange={(e) => onSearchChange(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  className="h-11 w-full rounded-full border border-slate-100 bg-[#F7F9FD] pl-11 pr-4 text-sm text-[#1E293B] placeholder:text-[#7A87A1] shadow-[0_4px_16px_-8px_rgba(30,41,59,0.12)] transition-colors focus:border-[#6675F7] focus:bg-white focus:outline-none"
+                />
+              </label>
+            )}
+
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               {topAction}
 
               {user && (
@@ -243,7 +243,7 @@ export function AppShell({
           {/* Inner Soft-Gray Rounded Content Canvas (matches screenshot #F5F7FC area) */}
           <main
             className={cn(
-              "relative flex-1 rounded-3xl bg-[#F4F6FC] p-5 sm:p-7",
+              "relative min-w-0 flex-1 rounded-3xl bg-[#F4F6FC] p-5 sm:p-7",
               lockViewport && "course-scroll min-h-0 overflow-y-auto"
             )}
           >

@@ -190,7 +190,7 @@ export default function LandingCourseSelectionPage() {
           <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
             {/* Top Bar */}
             <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-8 sm:py-5">
-              <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
+              <div className="relative w-full min-w-0 sm:w-auto sm:min-w-[220px] sm:flex-1 sm:max-w-sm">
                 <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
                 <input
                   type="search"

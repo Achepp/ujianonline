@@ -181,12 +181,12 @@ export default function StudentDashboardPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full min-w-0 items-center gap-2 sm:w-auto">
           <select
             aria-label="Filter mata kuliah"
             value={selectedCourse}
             onChange={(e) => setSelectedCourse(e.target.value)}
-            className="h-11 rounded-full border border-slate-200 bg-white px-4 text-sm font-medium text-[#1E293B]"
+            className="h-11 min-w-0 flex-1 max-w-full truncate rounded-full border border-slate-200 bg-white px-4 text-sm font-medium text-[#1E293B] sm:w-auto sm:max-w-[280px] sm:flex-initial"
           >
             <option value="all">Semua Mata Kuliah</option>
             {data?.courses.map((c) => (
@@ -196,7 +196,7 @@ export default function StudentDashboardPage() {
             ))}
           </select>
 
-          <div className="inline-flex rounded-full bg-white p-1 shadow-xs">
+          <div className="inline-flex shrink-0 rounded-full bg-white p-1 shadow-xs">
             <button
               type="button"
               onClick={() => setViewMode("list")}

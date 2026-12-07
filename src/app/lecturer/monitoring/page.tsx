@@ -439,7 +439,7 @@ export default function LiveMonitoringPage() {
             aria-label="Pilih ujian yang dipantau"
             value={examId}
             onChange={(e) => setExamId(e.target.value)}
-            className="h-11 rounded-full border border-slate-200 bg-white px-4 text-sm font-semibold text-[#1E293B]"
+            className="h-11 w-full max-w-full min-w-0 truncate rounded-full border border-slate-200 bg-white px-4 text-sm font-semibold text-[#1E293B] sm:w-auto sm:max-w-xs"
           >
             {data.exams.map((ex) => (
               <option key={ex.id} value={ex.id}>

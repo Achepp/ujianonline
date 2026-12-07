@@ -105,7 +105,7 @@ export default function LecturerReportsPage() {
               setExamId(e.target.value);
               loadReports(e.target.value || undefined);
             }}
-            className="h-11 rounded-full border border-slate-200 bg-white px-4 text-sm font-semibold text-[#1E293B]"
+            className="h-11 w-full max-w-full min-w-0 truncate rounded-full border border-slate-200 bg-white px-4 text-sm font-semibold text-[#1E293B] sm:w-auto sm:max-w-xs"
           >
             <option value="">Semua Ujian</option>
             {data.exams.map((ex) => (
