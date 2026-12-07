@@ -9,11 +9,9 @@ import { Button } from "@/components/ui/primitives";
 import {
   ArrowLeft,
   BookOpen,
-  CheckCircle2,
   Hash,
   Lock,
   Mail,
-  User,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -32,22 +30,16 @@ function LoginFormContent() {
     searchParams.get("role") === "lecturer" ? "lecturer" : "student";
   const courseId = searchParams.get("courseId") ?? "";
 
-  const [mode, setMode] = useState<"login" | "register">("login");
   const [role, setRole] = useState<"student" | "lecturer">(initialRole);
-  const [fullName, setFullName] = useState("");
   const [nimUsername, setNimUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [selectedCourse, setSelectedCourse] = useState<CourseBrief | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setRole(initialRole);
-    if (initialRole === "student") {
-      setMode("login");
-    }
   }, [initialRole]);
 
   useEffect(() => {
@@ -66,41 +58,8 @@ function LoginFormContent() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    setNotice(null);
     setSubmitting(true);
     try {
-      if (mode === "register" && role === "lecturer") {
-        const res = await fetch("/api/auth/register", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            full_name: fullName,
-            email,
-            password,
-            role: "lecturer",
-          }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error ?? "Pendaftaran gagal. Periksa kembali data Anda.");
-          setSubmitting(false);
-          return;
-        }
-        if (data.requiresEmailConfirmation) {
-          setNotice(
-            data.message ??
-              "Pendaftaran berhasil. Silakan verifikasi email Anda sebelum masuk."
-          );
-          setMode("login");
-          setPassword("");
-          setSubmitting(false);
-          return;
-        }
-        router.push(data.redirectTo || "/lecturer");
-        router.refresh();
-        return;
-      }
-
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -147,53 +106,14 @@ function LoginFormContent() {
 
           <div className="mt-6">
             <h1 className="text-2xl font-extrabold text-[#1E293B]">
-              {mode === "register" && role === "lecturer"
-                ? "Daftar Akun Dosen"
-                : "Masuk ke Smart Exam"}
+              Masuk ke Smart Exam
             </h1>
             <p className="mt-1 text-sm text-[#52607A]">
               {role === "student"
                 ? "Masuk menggunakan Username NIM dan Password NIM yang didaftarkan dosen (contoh: 261011700719)."
-                : mode === "register"
-                  ? "Buat akun Dosen untuk mulai mengelola mata kuliah dan ujian."
-                  : "Autentikasi akun Dosen menggunakan email akademik dan kata sandi."}
+                : "Autentikasi akun Dosen menggunakan email akademik dan kata sandi."}
             </p>
           </div>
-
-          {/* Auth Mode Switcher (Lecturer only; student accounts are provisioned by lecturer) */}
-          {role === "lecturer" && (
-            <div className="mt-4 flex items-center gap-2 border-b border-[#EDF0F7] pb-3 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("login");
-                  setError(null);
-                }}
-                className={`cursor-pointer rounded-full px-4 py-2 transition-colors ${
-                  mode === "login"
-                    ? "bg-[#EEF0FF] text-[#4352D8]"
-                    : "text-[#52607A] hover:bg-[#F4F6FC]"
-                }`}
-              >
-                Masuk
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("register");
-                  setError(null);
-                  setNotice(null);
-                }}
-                className={`cursor-pointer rounded-full px-4 py-2 transition-colors ${
-                  mode === "register"
-                    ? "bg-[#EEF0FF] text-[#4352D8]"
-                    : "text-[#52607A] hover:bg-[#F4F6FC]"
-                }`}
-              >
-                Daftar Akun
-              </button>
-            </div>
-          )}
 
           {/* Role Switcher */}
           <div
@@ -207,9 +127,7 @@ function LoginFormContent() {
               aria-selected={role === "student"}
               onClick={() => {
                 setRole("student");
-                setMode("login");
                 setError(null);
-                setNotice(null);
               }}
               className={`flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full text-xs font-bold transition-all ${
                 role === "student"
@@ -227,7 +145,6 @@ function LoginFormContent() {
               onClick={() => {
                 setRole("lecturer");
                 setError(null);
-                setNotice(null);
               }}
               className={`flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded-full text-xs font-bold transition-all ${
                 role === "lecturer"
@@ -256,30 +173,6 @@ function LoginFormContent() {
           )}
 
           <form onSubmit={handleSubmit} className="mt-5 space-y-4">
-            {mode === "register" && role === "lecturer" && (
-              <div>
-                <label
-                  htmlFor="register-name"
-                  className="mb-1.5 block text-xs font-bold text-[#1E293B]"
-                >
-                  Nama Lengkap
-                </label>
-                <div className="relative">
-                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
-                  <input
-                    id="register-name"
-                    type="text"
-                    required
-                    minLength={2}
-                    value={fullName}
-                    onChange={(e) => setFullName(e.target.value)}
-                    placeholder="Nama lengkap & gelar dosen"
-                    className="h-11 w-full rounded-xl border border-[#DCE2F0] bg-[#FAFBFD] pl-10 pr-3.5 text-sm text-[#1E293B] focus:border-[#6675F7] focus:bg-white"
-                  />
-                </div>
-              </div>
-            )}
-
             {role === "student" ? (
               <div>
                 <label
@@ -340,31 +233,19 @@ function LoginFormContent() {
                   id="login-password"
                   type="password"
                   required
-                  minLength={mode === "register" && role === "lecturer" ? 6 : 4}
+                  minLength={4}
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={
                     role === "student"
                       ? "Masukkan NIM atau kata sandi"
-                      : mode === "register"
-                        ? "Minimal 6 karakter"
-                        : "Masukkan kata sandi"
+                      : "Masukkan kata sandi"
                   }
                   className="h-11 w-full rounded-xl border border-[#DCE2F0] bg-[#FAFBFD] pl-10 pr-3.5 text-sm text-[#1E293B] focus:border-[#6675F7] focus:bg-white"
                 />
               </div>
             </div>
-
-            {notice && (
-              <div
-                role="status"
-                className="flex items-start gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2.5 text-xs font-semibold text-[#047857]"
-              >
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{notice}</span>
-              </div>
-            )}
 
             {error && (
               <div
@@ -383,16 +264,10 @@ function LoginFormContent() {
               className="w-full"
             >
               {submitting
-                ? mode === "register"
-                  ? "Mendaftarkan akun..."
-                  : "Memverifikasi akun..."
-                : mode === "register"
-                  ? role === "lecturer"
-                    ? "Daftar sebagai Dosen"
-                    : "Daftar sebagai Mahasiswa"
-                  : role === "lecturer"
-                    ? "Masuk ke Dashboard Dosen"
-                    : "Masuk ke Portal Mahasiswa"}
+                ? "Memverifikasi akun..."
+                : role === "lecturer"
+                  ? "Masuk ke Dashboard Dosen"
+                  : "Masuk ke Portal Mahasiswa"}
             </Button>
           </form>
         </div>
