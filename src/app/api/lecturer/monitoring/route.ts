@@ -284,7 +284,10 @@ export async function GET(request: Request) {
     } else {
       inProgress += 1;
       const idleMs = now - new Date(String(session.last_active_at)).getTime();
-      if (idleMs > 90_000 && computedStatus === "active") {
+      if (
+        idleMs > 90_000 &&
+        (computedStatus === "active" || computedStatus === "in_progress")
+      ) {
         computedStatus = "inactive";
         connectionStatus = "inactive";
       } else if (computedStatus === "inactive") {

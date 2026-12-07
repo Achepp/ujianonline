@@ -16,6 +16,7 @@ const activitySchema = z.object({
     "window_blur",
     "fullscreen_exited",
     "tab_returned",
+    "heartbeat",
   ]),
   activity_details: z.record(z.string(), z.unknown()).optional().default({}),
 });
@@ -24,7 +25,9 @@ function computeSeverity(
   type: z.infer<typeof activitySchema>["activity_type"],
   previousLeaveCount: number
 ): ActivitySeverity {
-  if (type === "context_menu" || type === "tab_returned") return "low";
+  if (type === "context_menu" || type === "tab_returned" || type === "heartbeat") {
+    return "low";
+  }
   if (
     type === "copy_detected" ||
     type === "paste_detected" ||
@@ -79,7 +82,7 @@ export async function POST(
     const { supabase, user } = auth;
     const { data: examSession } = await supabase
       .from("exam_sessions")
-      .select("id, status")
+      .select("id, status, expires_at")
       .eq("id", sessionId)
       .eq("student_id", user.id)
       .maybeSingle();
@@ -98,6 +101,22 @@ export async function POST(
     ) {
       recordApiMetric("/api/sessions/[sessionId]/activity", performance.now() - startedAt, true);
       return NextResponse.json({ ok: true, ignored: true });
+    }
+
+    const isReturnOrHeartbeat =
+      parsed.data.activity_type === "tab_returned" ||
+      parsed.data.activity_type === "heartbeat";
+
+    if (isReturnOrHeartbeat) {
+      const expiresMs = new Date(String(examSession.expires_at)).getTime();
+      if (!Number.isFinite(expiresMs) || Date.now() >= expiresMs) {
+        recordApiMetric(
+          "/api/sessions/[sessionId]/activity",
+          performance.now() - startedAt,
+          true
+        );
+        return NextResponse.json({ ok: true, expired: true });
+      }
     }
 
     let previousLeaves = 0;
@@ -127,7 +146,7 @@ export async function POST(
           .update({ status: "inactive" })
           .eq("id", sessionId)
       );
-    } else if (parsed.data.activity_type === "tab_returned") {
+    } else if (isReturnOrHeartbeat) {
       ops.push(
         supabase
           .from("exam_sessions")
@@ -136,7 +155,7 @@ export async function POST(
       );
     }
 
-    if (parsed.data.activity_type !== "tab_returned") {
+    if (!isReturnOrHeartbeat) {
       ops.push(
         supabase.from("activity_logs").insert({
           session_id: sessionId,

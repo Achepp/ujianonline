@@ -273,13 +273,20 @@ export default function ExamWorkspacePage() {
         | "tab_switched"
         | "window_blur"
         | "fullscreen_exited"
-        | "tab_returned",
+        | "tab_returned"
+        | "heartbeat",
       activity_details: Record<string, unknown> = {}
     ) => {
       if (submittedRef.current) return;
       const now = Date.now();
       const last = activityThrottleRef.current[activity_type] ?? 0;
-      if (activity_type !== "tab_returned" && now - last < 1500) {
+      const throttleMs =
+        activity_type === "tab_returned"
+          ? 0
+          : activity_type === "heartbeat"
+            ? 5000
+            : 1500;
+      if (throttleMs > 0 && now - last < throttleMs) {
         return;
       }
       activityThrottleRef.current[activity_type] = now;
@@ -689,11 +696,21 @@ export default function ExamWorkspacePage() {
       logActivity(sessionId, "window_blur", { reason: "window_lost_focus" });
     };
 
+    const onFocus = () => {
+      if (document.hidden || submittedRef.current) return;
+      void logActivity(sessionId, "tab_returned", { reason: "window_focused" });
+    };
+
     const onFullscreenChange = () => {
       const active = Boolean(document.fullscreenElement);
       setIsFullscreen(active);
       if (active) {
         lockEscapeKey();
+        if (!submittedRef.current) {
+          void logActivity(sessionId, "heartbeat", {
+            reason: "fullscreen_restored",
+          });
+        }
       } else if (!submittedRef.current) {
         logActivity(sessionId, "fullscreen_exited", {
           reason: "exited_fullscreen_mode",
@@ -728,13 +745,27 @@ export default function ExamWorkspacePage() {
 
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("fullscreenchange", onFullscreenChange);
     window.addEventListener("keydown", blockEscapeAndF11, true);
     window.addEventListener("keyup", blockEscapeAndF11, true);
 
+    const heartbeatInterval = window.setInterval(() => {
+      if (
+        document.hidden ||
+        submittedRef.current ||
+        (typeof navigator !== "undefined" && navigator.onLine === false)
+      ) {
+        return;
+      }
+      void logActivity(sessionId, "heartbeat", { reason: "periodic_heartbeat" });
+    }, 25_000);
+
     return () => {
+      window.clearInterval(heartbeatInterval);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       window.removeEventListener("keydown", blockEscapeAndF11, true);
       window.removeEventListener("keyup", blockEscapeAndF11, true);

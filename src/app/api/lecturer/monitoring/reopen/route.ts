@@ -165,7 +165,7 @@ export async function POST(request: Request) {
   const { data: updatedSession, error: reopenErr } = await db
     .from("exam_sessions")
     .update({
-      status: "active",
+      status: "inactive",
       submitted_at: null,
       expires_at: nextExpiresIso,
       last_active_at: nowIso,

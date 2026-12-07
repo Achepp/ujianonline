@@ -51,6 +51,7 @@ interface MonitoredStudent {
   student_number: string;
   session_id: string | null;
   status: string;
+  connection_status?: "online" | "inactive" | "offline" | "submitted";
   progress: number;
   answered_count: number;
   total_questions: number;
@@ -142,6 +143,7 @@ export default function LiveMonitoringPage() {
   } | null>(null);
 
   const inFlightRef = useRef(false);
+  const pendingSilentRefreshRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const realtimeTimerRef = useRef<number | null>(null);
 
@@ -156,7 +158,11 @@ export default function LiveMonitoringPage() {
 
   const fetchMonitoring = useCallback(
     async (targetExamId?: string, silent = false) => {
-      if (silent && (inFlightRef.current || document.hidden)) return;
+      if (silent && document.hidden) return;
+      if (silent && inFlightRef.current) {
+        pendingSilentRefreshRef.current = true;
+        return;
+      }
       inFlightRef.current = true;
       if (!silent) setLoading(true);
 
@@ -191,6 +197,12 @@ export default function LiveMonitoringPage() {
       } finally {
         inFlightRef.current = false;
         if (!silent) setLoading(false);
+        if (pendingSilentRefreshRef.current && !document.hidden) {
+          pendingSilentRefreshRef.current = false;
+          window.setTimeout(() => {
+            void fetchMonitoring(targetExamId, true);
+          }, 0);
+        }
       }
     },
     []
@@ -217,7 +229,13 @@ export default function LiveMonitoringPage() {
         fetchMonitoring(examId || undefined, true);
       }
     };
+    const onWindowFocus = () => {
+      if (!document.hidden) {
+        fetchMonitoring(examId || undefined, true);
+      }
+    };
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("focus", onWindowFocus);
 
     let channel: ReturnType<ReturnType<typeof createSupabaseBrowserClient>["channel"]> | null =
       null;
@@ -231,7 +249,7 @@ export default function LiveMonitoringPage() {
           realtimeTimerRef.current = window.setTimeout(() => {
             realtimeTimerRef.current = null;
             fetchMonitoring(examId, true);
-          }, 2500);
+          }, 400);
         };
 
         channel = supabaseClient
@@ -264,6 +282,7 @@ export default function LiveMonitoringPage() {
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("focus", onWindowFocus);
       if (realtimeTimerRef.current) {
         window.clearTimeout(realtimeTimerRef.current);
         realtimeTimerRef.current = null;
@@ -305,12 +324,14 @@ export default function LiveMonitoringPage() {
   }, [search, examId]);
 
   const getStudentCardStyle = (s: MonitoredStudent) => {
-    if (s.status === "inactive" || s.high_severity_count > 0) {
+    if (s.status === "submitted" || s.status === "time_expired") {
       return {
-        bg: "bg-[#FFF3E6]",
-        avatarBg: "bg-[#E08A3C]",
-        barBg: "bg-[#E08A3C]",
-        statusLabel: s.status === "inactive" ? "Inactive" : "Perlu Ditinjau",
+        bg: "bg-[#EEF1FF]",
+        avatarBg: "bg-[#6675F7]",
+        barBg: "bg-[#6675F7]",
+        statusLabel: "Submitted",
+        dotBg: "bg-[#6675F7]",
+        pillClass: "bg-white/90 text-[#4352D8]",
       };
     }
     if (s.status === "active" || s.status === "in_progress") {
@@ -319,14 +340,18 @@ export default function LiveMonitoringPage() {
         avatarBg: "bg-[#18A985]",
         barBg: "bg-[#18A985]",
         statusLabel: "Online",
+        dotBg: "bg-emerald-500",
+        pillClass: "bg-white/90 text-emerald-700",
       };
     }
-    if (s.status === "submitted" || s.status === "time_expired") {
+    if (s.status === "inactive") {
       return {
-        bg: "bg-[#EEF1FF]",
-        avatarBg: "bg-[#6675F7]",
-        barBg: "bg-[#6675F7]",
-        statusLabel: "Submitted",
+        bg: "bg-[#FFF3E6]",
+        avatarBg: "bg-[#E08A3C]",
+        barBg: "bg-[#E08A3C]",
+        statusLabel: "Inactive",
+        dotBg: "bg-amber-500",
+        pillClass: "bg-white/90 text-amber-800",
       };
     }
     return {
@@ -334,6 +359,8 @@ export default function LiveMonitoringPage() {
       avatarBg: "bg-[#7A87A1]",
       barBg: "bg-[#94A3B8]",
       statusLabel: "Belum Mulai",
+      dotBg: "bg-slate-400",
+      pillClass: "bg-white/90 text-[#64748B]",
     };
   };
 
@@ -606,8 +633,26 @@ export default function LiveMonitoringPage() {
                           {s.full_name}
                         </h3>
                         <p className="mt-1 truncate text-xs font-medium text-[#64748B]">
-                          NIM {s.student_number} · {style.statusLabel}
+                          NIM {s.student_number}
                         </p>
+
+                        <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold shadow-2xs ${style.pillClass}`}
+                          >
+                            <span
+                              className={`h-2 w-2 rounded-full ${style.dotBg} ${
+                                style.statusLabel === "Online" ? "animate-pulse" : ""
+                              }`}
+                            />
+                            {style.statusLabel}
+                          </span>
+                          {s.high_severity_count > 0 && (
+                            <span className="inline-flex items-center rounded-full bg-orange-100 px-2.5 py-0.5 text-[11px] font-bold text-[#C2410C]">
+                              Perlu Ditinjau
+                            </span>
+                          )}
+                        </div>
 
                         {/* Progress & Activity Metric Line */}
                         <div className="mt-3 flex items-center justify-center gap-1.5 text-xs font-semibold text-[#52607A]">
