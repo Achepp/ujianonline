@@ -211,6 +211,7 @@ export default function ExamWorkspacePage() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmIncompleteChecked, setConfirmIncompleteChecked] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const dirtyRef = useRef<Set<string>>(new Set());
@@ -416,9 +417,33 @@ export default function ExamWorkspacePage() {
     }
   }, [lockEscapeKey]);
 
+  const handleOpenConfirmModal = useCallback(() => {
+    setConfirmIncompleteChecked(false);
+    setConfirmOpen(true);
+  }, []);
+
+  const handleCloseConfirmModal = useCallback(() => {
+    if (submitting) return;
+    setConfirmOpen(false);
+    setConfirmIncompleteChecked(false);
+  }, [submitting]);
+
   const handleSubmitExam = useCallback(
     async (reason: "manual" | "time_expired" = "manual") => {
       if (!workspace || submittedRef.current) return;
+
+      if (reason === "manual" && workspace.questions.length > 0) {
+        const hasAnyAnswer = workspace.questions.some(
+          (q) => stripHtml(answersMapRef.current[q.id] ?? "").length > 0
+        );
+        if (!hasAnyAnswer) {
+          setNotice(
+            "Minimal 1 soal harus diisi sebelum mengumpulkan ujian."
+          );
+          return;
+        }
+      }
+
       submittedRef.current = true;
       setSubmitting(true);
 
@@ -456,8 +481,14 @@ export default function ExamWorkspacePage() {
           router.replace(`/student/exams/${params.examId}/submitted`);
           return;
         }
+        const errJson = (await res.json().catch(() => null)) as
+          | { error?: string }
+          | null;
         submittedRef.current = false;
-        setNotice("Gagal mengumpulkan ujian. Silakan coba tekan Kumpulkan lagi.");
+        setNotice(
+          errJson?.error ??
+            "Gagal mengumpulkan ujian. Silakan coba tekan Kumpulkan lagi."
+        );
       } catch {
         submittedRef.current = false;
         setNotice(
@@ -466,6 +497,7 @@ export default function ExamWorkspacePage() {
       } finally {
         setSubmitting(false);
         setConfirmOpen(false);
+        setConfirmIncompleteChecked(false);
       }
     },
     [params.examId, router, storageKey, unlockKeyboard, workspace]
@@ -773,16 +805,23 @@ export default function ExamWorkspacePage() {
     void handleSubmitExam("time_expired");
   }, [handleSubmitExam]);
 
-  const { answeredSet, answeredCount } = useMemo(() => {
+  const { answeredSet, answeredCount, unansweredQuestions } = useMemo(() => {
     const set = new Set<string>();
+    const unanswered: WorkspacePayload["questions"] = [];
     if (workspace) {
       for (const q of workspace.questions) {
         if (stripHtml(answersMap[q.id] ?? "").length > 0) {
           set.add(q.id);
+        } else {
+          unanswered.push(q);
         }
       }
     }
-    return { answeredSet: set, answeredCount: set.size };
+    return {
+      answeredSet: set,
+      answeredCount: set.size,
+      unansweredQuestions: unanswered,
+    };
   }, [workspace, answersMap]);
 
   if (loading) {
@@ -889,7 +928,7 @@ export default function ExamWorkspacePage() {
 
             <button
               type="button"
-              onClick={() => setConfirmOpen(true)}
+              onClick={handleOpenConfirmModal}
               className="inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[#6675F7] px-4 text-xs font-bold text-white hover:bg-[#5363EA] sm:text-sm"
             >
               <Send className="h-3.5 w-3.5" />
@@ -975,7 +1014,7 @@ export default function ExamWorkspacePage() {
                 ) : (
                   <button
                     type="button"
-                    onClick={() => setConfirmOpen(true)}
+                    onClick={handleOpenConfirmModal}
                     className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-emerald-600 px-6 text-sm font-bold text-white hover:bg-emerald-700"
                   >
                     <Send className="h-4 w-4" />
@@ -989,48 +1028,107 @@ export default function ExamWorkspacePage() {
       </main>
 
       {/* Confirm Submit Modal */}
-      <Modal
-        open={confirmOpen}
-        onClose={() => !submitting && setConfirmOpen(false)}
-        title="Konfirmasi Pengumpulan Ujian"
-        subtitle="Setelah dikumpulkan, jawaban akan dikunci dan tidak dapat diubah kembali."
-      >
-        <div className="space-y-4">
-          <div className="rounded-2xl bg-[#F4F6FC] p-4 text-sm text-[#334155]">
-            <p>
-              Soal terjawab:{" "}
-              <strong className="text-[#1E293B]">
-                {answeredCount} dari {workspace.questions.length} soal
-              </strong>
-            </p>
-            <p className="mt-1">
-              Sisa waktu:{" "}
-              <strong className="text-[#1E293B]">
-                {formatDurationSeconds(remainingSecondsRef.current)}
-              </strong>
-            </p>
-          </div>
+      {(() => {
+        const hasQuestions = workspace.questions.length > 0;
+        const hasNoAnswers = hasQuestions && answeredCount === 0;
+        const hasPartialUnanswered =
+          hasQuestions && answeredCount > 0 && unansweredQuestions.length > 0;
+        const isManualSubmitDisabled =
+          submitting ||
+          hasNoAnswers ||
+          (hasPartialUnanswered && !confirmIncompleteChecked);
+        const unansweredNumbers = unansweredQuestions
+          .map((q) => q.question_order)
+          .join(", ");
 
-          <div className="flex flex-wrap justify-end gap-3">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => setConfirmOpen(false)}
-              className="min-h-11 cursor-pointer rounded-full border border-slate-200 px-5 text-sm font-semibold text-[#52607A] hover:bg-slate-50"
-            >
-              Periksa Kembali
-            </button>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => handleSubmitExam("manual")}
-              className="min-h-11 cursor-pointer rounded-full bg-[#6675F7] px-6 text-sm font-bold text-white hover:bg-[#5363EA] disabled:opacity-50"
-            >
-              {submitting ? "Mengumpulkan..." : "Ya, Kumpulkan Sekarang"}
-            </button>
-          </div>
-        </div>
-      </Modal>
+        return (
+          <Modal
+            open={confirmOpen}
+            onClose={handleCloseConfirmModal}
+            title="Konfirmasi Pengumpulan Ujian"
+            subtitle="Setelah dikumpulkan, jawaban akan dikunci dan tidak dapat diubah kembali."
+          >
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-[#F4F6FC] p-4 text-sm text-[#334155]">
+                <p>
+                  Soal terjawab:{" "}
+                  <strong className="text-[#1E293B]">
+                    {answeredCount} dari {workspace.questions.length} soal
+                  </strong>
+                </p>
+                <p className="mt-1">
+                  Sisa waktu:{" "}
+                  <strong className="text-[#1E293B]">
+                    {formatDurationSeconds(remainingSecondsRef.current)}
+                  </strong>
+                </p>
+              </div>
+
+              {hasNoAnswers ? (
+                <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-900">
+                  <p className="font-bold">Belum ada soal yang diisi</p>
+                  <p className="mt-1 text-xs leading-relaxed text-rose-800">
+                    Anda belum mengisi satu pun jawaban. Pengumpulan manual
+                    dinonaktifkan sampai minimal 1 soal terjawab agar tidak
+                    terkumpul secara tidak sengaja.
+                  </p>
+                </div>
+              ) : hasPartialUnanswered ? (
+                <div className="space-y-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+                  <div>
+                    <p className="font-bold">
+                      Masih ada {unansweredQuestions.length} soal yang belum diisi
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-amber-800">
+                      Soal nomor {unansweredNumbers} belum memiliki jawaban.
+                      Pastikan Anda sudah memeriksa semua soal sebelum
+                      mengumpulkan.
+                    </p>
+                  </div>
+                  <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-200 bg-white/80 p-3 text-xs font-semibold text-[#1E293B]">
+                    <input
+                      type="checkbox"
+                      checked={confirmIncompleteChecked}
+                      onChange={(e) =>
+                        setConfirmIncompleteChecked(e.target.checked)
+                      }
+                      className="mt-0.5 h-4 w-4 accent-[#6675F7]"
+                    />
+                    <span>
+                      Saya menyadari masih ada {unansweredQuestions.length} soal
+                      yang belum diisi dan tetap ingin mengumpulkan ujian.
+                    </span>
+                  </label>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs font-semibold text-emerald-800">
+                  Semua {workspace.questions.length} soal telah terjawab dan siap
+                  dikumpulkan.
+                </div>
+              )}
+
+              <div className="flex flex-wrap justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleCloseConfirmModal}
+                  className="min-h-11 cursor-pointer rounded-full border border-slate-200 px-5 text-sm font-semibold text-[#52607A] hover:bg-slate-50"
+                >
+                  Periksa Kembali
+                </button>
+                <button
+                  type="button"
+                  disabled={isManualSubmitDisabled}
+                  onClick={() => handleSubmitExam("manual")}
+                  className="min-h-11 cursor-pointer rounded-full bg-[#6675F7] px-6 text-sm font-bold text-white hover:bg-[#5363EA] disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  {submitting ? "Mengumpulkan..." : "Ya, Kumpulkan Sekarang"}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
 
       {/* Mandatory Fullscreen Lock Overlay */}
       {!isFullscreen && !submitting && !submittedRef.current && (

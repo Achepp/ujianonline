@@ -549,6 +549,7 @@ CREATE POLICY "rubrics_lecturer_only" ON public.rubrics
 -- exam_sessions
 DROP POLICY IF EXISTS "sessions_student_own" ON public.exam_sessions;
 DROP POLICY IF EXISTS "sessions_lecturer_read" ON public.exam_sessions;
+DROP POLICY IF EXISTS "sessions_lecturer_update" ON public.exam_sessions;
 
 CREATE POLICY "sessions_student_own" ON public.exam_sessions
   FOR ALL USING (student_id = auth.uid())
@@ -562,9 +563,24 @@ CREATE POLICY "sessions_lecturer_read" ON public.exam_sessions
     )
   );
 
+CREATE POLICY "sessions_lecturer_update" ON public.exam_sessions
+  FOR UPDATE USING (
+    EXISTS (
+      SELECT 1 FROM public.exams e
+      WHERE e.id = exam_id AND public.is_course_lecturer(e.course_id)
+    )
+  )
+  WITH CHECK (
+    EXISTS (
+      SELECT 1 FROM public.exams e
+      WHERE e.id = exam_id AND public.is_course_lecturer(e.course_id)
+    )
+  );
+
 -- answers
 DROP POLICY IF EXISTS "answers_student_own" ON public.answers;
 DROP POLICY IF EXISTS "answers_lecturer_read" ON public.answers;
+DROP POLICY IF EXISTS "answers_lecturer_update" ON public.answers;
 
 CREATE POLICY "answers_student_own" ON public.answers
   FOR ALL USING (
@@ -582,6 +598,22 @@ CREATE POLICY "answers_student_own" ON public.answers
 
 CREATE POLICY "answers_lecturer_read" ON public.answers
   FOR SELECT USING (
+    EXISTS (
+      SELECT 1 FROM public.exam_sessions s
+      JOIN public.exams e ON e.id = s.exam_id
+      WHERE s.id = session_id AND public.is_course_lecturer(e.course_id)
+    )
+  );
+
+CREATE POLICY "answers_lecturer_update" ON public.answers
+  FOR UPDATE USING (
+    EXISTS (
+      SELECT 1 FROM public.exam_sessions s
+      JOIN public.exams e ON e.id = s.exam_id
+      WHERE s.id = session_id AND public.is_course_lecturer(e.course_id)
+    )
+  )
+  WITH CHECK (
     EXISTS (
       SELECT 1 FROM public.exam_sessions s
       JOIN public.exams e ON e.id = s.exam_id

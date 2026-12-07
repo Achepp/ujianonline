@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth";
 import { logEvent, recordApiMetric } from "@/lib/logger";
 import { insertAuditLog, isUuid } from "@/lib/supabase/server";
+import { stripHtml } from "@/lib/utils";
 
 const submitSchema = z.object({
   reason: z.enum(["manual", "time_expired"]).optional().default("manual"),
@@ -48,7 +49,7 @@ export async function POST(
   const { supabase, user } = auth;
   const { data: examSession } = await supabase
     .from("exam_sessions")
-    .select("id, status, submitted_at")
+    .select("id, exam_id, status, submitted_at")
     .eq("id", sessionId)
     .eq("student_id", user.id)
     .maybeSingle();
@@ -72,6 +73,55 @@ export async function POST(
       submitted_at: examSession.submitted_at,
       already_submitted: true,
     });
+  }
+
+  // Prevent accidental blank manual submission while always allowing time_expired auto-submit
+  if (payload.reason === "manual") {
+    const [{ count: questionCount }, { data: existingAnswers }] =
+      await Promise.all([
+        supabase
+          .from("questions")
+          .select("id", { count: "exact", head: true })
+          .eq("exam_id", examSession.exam_id),
+        supabase
+          .from("answers")
+          .select("question_id, answer_text")
+          .eq("session_id", sessionId),
+      ]);
+
+    const effectiveAnswers = new Map<string, string>();
+    for (const ans of existingAnswers ?? []) {
+      effectiveAnswers.set(String(ans.question_id), String(ans.answer_text ?? ""));
+    }
+    if (payload.answers) {
+      for (const item of payload.answers) {
+        if (isUuid(item.question_id)) {
+          effectiveAnswers.set(item.question_id, item.answer_text);
+        }
+      }
+    }
+
+    let effectiveAnsweredCount = 0;
+    for (const text of effectiveAnswers.values()) {
+      if (stripHtml(text).length > 0) {
+        effectiveAnsweredCount += 1;
+      }
+    }
+
+    if ((questionCount ?? 0) > 0 && effectiveAnsweredCount === 0) {
+      recordApiMetric(
+        "/api/sessions/[sessionId]/submit",
+        performance.now() - startedAt,
+        false
+      );
+      return NextResponse.json(
+        {
+          error:
+            "Minimal 1 soal harus diisi sebelum mengumpulkan ujian secara manual.",
+        },
+        { status: 400 }
+      );
+    }
   }
 
   const nowIso = new Date().toISOString();
