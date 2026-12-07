@@ -1,15 +1,17 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
+import {
+  getCachedCourseCatalog,
+  invalidateCourseCatalogCache,
+  setCachedCourseCatalog,
+} from "@/lib/course-cache";
 import { recordApiMetric } from "@/lib/logger";
 import {
   createSupabaseServerClient,
   insertAuditLog,
   isMissingSchemaError,
 } from "@/lib/supabase/server";
-
-const COURSE_CATALOG_CACHE_TTL_MS = 10_000;
-let cachedCatalog: { courses: Array<Record<string, unknown>>; expiresAt: number } | null = null;
 
 const createCourseSchema = z.object({
   course_name: z.string().min(3, "Nama mata kuliah minimal 3 karakter."),
@@ -20,10 +22,11 @@ const createCourseSchema = z.object({
 export async function GET() {
   const startedAt = performance.now();
   try {
-    if (cachedCatalog && cachedCatalog.expiresAt > Date.now()) {
+    const cachedCourses = getCachedCourseCatalog();
+    if (cachedCourses) {
       recordApiMetric("/api/courses", performance.now() - startedAt, true);
       return NextResponse.json(
-        { courses: cachedCatalog.courses },
+        { courses: cachedCourses },
         {
           headers: {
             "Cache-Control": "public, s-maxage=10, stale-while-revalidate=30",
@@ -69,10 +72,7 @@ export async function GET() {
       created_at: String(row.created_at ?? ""),
     }));
 
-    cachedCatalog = {
-      courses,
-      expiresAt: Date.now() + COURSE_CATALOG_CACHE_TTL_MS,
-    };
+    setCachedCourseCatalog(courses);
 
     recordApiMetric("/api/courses", performance.now() - startedAt, true);
     return NextResponse.json(
@@ -136,7 +136,7 @@ export async function POST(request: Request) {
       );
     }
 
-    cachedCatalog = null;
+    invalidateCourseCatalogCache();
     await insertAuditLog(supabase, {
       user_id: user.id,
       action: "course_created",

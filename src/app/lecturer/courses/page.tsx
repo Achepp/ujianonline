@@ -12,6 +12,7 @@ import {
   Download,
   FileSpreadsheet,
   Plus,
+  Trash2,
   Upload,
   UserPlus,
 } from "lucide-react";
@@ -66,6 +67,37 @@ export default function LecturerCoursesPage() {
     Array<{ student_number: string; full_name: string }>
   >([]);
   const [importingExcel, setImportingExcel] = useState(false);
+
+  // Delete course confirmation modal
+  const [deleteCourseTarget, setDeleteCourseTarget] =
+    useState<CourseItem | null>(null);
+  const [deletingCourse, setDeletingCourse] = useState(false);
+  const [deleteCourseError, setDeleteCourseError] = useState<string | null>(
+    null
+  );
+
+  const handleDeleteCourse = async () => {
+    if (!deleteCourseTarget || deletingCourse) return;
+    setDeletingCourse(true);
+    setDeleteCourseError(null);
+    try {
+      const res = await fetch(`/api/courses/${deleteCourseTarget.id}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error ?? "Gagal menghapus mata kuliah.");
+      }
+      setDeleteCourseTarget(null);
+      await loadCourses();
+    } catch (err) {
+      setDeleteCourseError(
+        err instanceof Error ? err.message : "Gagal menghapus mata kuliah."
+      );
+    } finally {
+      setDeletingCourse(false);
+    }
+  };
 
   const loadCourses = async () => {
     setLoading(true);
@@ -496,16 +528,28 @@ export default function LecturerCoursesPage() {
                   </div>
 
                   {/* Bottom Action */}
-                  <div className="mt-5 border-t border-[#EFF2FA] pt-4">
+                  <div className="mt-5 flex items-center gap-2 border-t border-[#EFF2FA] pt-4">
                     <Button
                       variant="secondary"
                       size="sm"
-                      className="w-full"
+                      className="flex-1"
                       onClick={() => openMembers(course)}
                     >
                       <UserPlus className="h-3.5 w-3.5" />
                       <span>Kelola Peserta ({course.enrolled_count})</span>
                     </Button>
+                    <button
+                      type="button"
+                      aria-label={`Hapus mata kuliah ${course.course_name}`}
+                      title="Hapus mata kuliah"
+                      onClick={() => {
+                        setDeleteCourseError(null);
+                        setDeleteCourseTarget(course);
+                      }}
+                      className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] transition-colors hover:bg-[#FEE2E2]"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
                   </div>
                 </article>
               );
@@ -759,6 +803,56 @@ export default function LecturerCoursesPage() {
               ))}
             </div>
           )}
+        </div>
+      </Modal>
+
+      {/* Delete Course Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteCourseTarget)}
+        onClose={() => !deletingCourse && setDeleteCourseTarget(null)}
+        title="Hapus Mata Kuliah"
+        description="Tindakan ini permanen dan akan menghapus seluruh ujian terkait mata kuliah ini."
+      >
+        <div className="space-y-4">
+          {deleteCourseError && (
+            <p className="rounded-xl bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-semibold text-[#B91C1C]">
+              {deleteCourseError}
+            </p>
+          )}
+          <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-xs leading-relaxed text-[#7F1D1D]">
+            <p className="font-bold">
+              {deleteCourseTarget?.course_code} ·{" "}
+              {deleteCourseTarget?.course_name}
+            </p>
+            <p className="mt-1">
+              Menghapus mata kuliah ini akan menghapus permanen{" "}
+              <strong>{deleteCourseTarget?.exam_count ?? 0} ujian</strong>,
+              soal, rubrik, sesi ujian, jawaban mahasiswa, nilai, dan{" "}
+              <strong>
+                {deleteCourseTarget?.enrolled_count ?? 0} keanggotaan kelas
+              </strong>
+              . Akun login mahasiswa tetap tersimpan di sistem.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={deletingCourse}
+              onClick={() => setDeleteCourseTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deletingCourse}
+              onClick={handleDeleteCourse}
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>
+                {deletingCourse ? "Menghapus..." : "Ya, Hapus Mata Kuliah"}
+              </span>
+            </Button>
+          </div>
         </div>
       </Modal>
     </AppShell>

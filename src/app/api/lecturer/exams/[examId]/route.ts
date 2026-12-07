@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
+import { invalidateCourseCatalogCache } from "@/lib/course-cache";
 import {
   insertAuditLog,
   isUuid,
@@ -479,4 +480,80 @@ export async function PATCH(
       { status: 500 }
     );
   }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ examId: string }> }
+) {
+  const auth = await requireRole("lecturer");
+  if (!auth) {
+    return NextResponse.json({ error: "Akses khusus dosen." }, { status: 403 });
+  }
+
+  const { examId } = await context.params;
+  if (!isUuid(examId)) {
+    return NextResponse.json(
+      { error: "Ujian tidak ditemukan." },
+      { status: 404 }
+    );
+  }
+
+  const { supabase, user } = auth;
+  const { data: exam } = await supabase
+    .from("exams")
+    .select("id, course_id, title")
+    .eq("id", examId)
+    .maybeSingle();
+
+  if (!exam) {
+    return NextResponse.json(
+      { error: "Ujian tidak ditemukan." },
+      { status: 404 }
+    );
+  }
+
+  const { data: course } = await supabase
+    .from("courses")
+    .select("id")
+    .eq("id", exam.course_id)
+    .eq("lecturer_id", user.id)
+    .maybeSingle();
+
+  if (!course) {
+    return NextResponse.json(
+      { error: "Anda tidak memiliki akses ke ujian ini." },
+      { status: 403 }
+    );
+  }
+
+  const { error: deleteErr } = await supabase
+    .from("exams")
+    .delete()
+    .eq("id", examId);
+
+  if (deleteErr) {
+    return NextResponse.json(
+      { error: "Gagal menghapus ujian." },
+      { status: 500 }
+    );
+  }
+
+  invalidateCourseCatalogCache();
+
+  await insertAuditLog(supabase, {
+    user_id: user.id,
+    action: "exam_deleted",
+    entity_type: "exam",
+    entity_id: examId,
+    metadata: {
+      course_id: exam.course_id,
+      title: exam.title,
+    },
+  });
+
+  return NextResponse.json({
+    ok: true,
+    deleted_exam_id: examId,
+  });
 }

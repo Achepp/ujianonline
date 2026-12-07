@@ -8,7 +8,7 @@ import { getLecturerNavItems } from "@/components/lecturer/lecturer-nav";
 import { Button, Modal, StatePanel } from "@/components/ui/primitives";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDateTimeID } from "@/lib/utils";
-import { Clock, FileEdit, Plus } from "lucide-react";
+import { Clock, FileEdit, Plus, Trash2 } from "lucide-react";
 
 interface CourseOpt {
   id: string;
@@ -49,6 +49,12 @@ function LecturerExamsContent() {
   const [status, setStatus] = useState("published");
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const [deleteExamTarget, setDeleteExamTarget] = useState<ExamItem | null>(
+    null
+  );
+  const [deletingExam, setDeletingExam] = useState(false);
+  const [deleteExamError, setDeleteExamError] = useState<string | null>(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -123,6 +129,29 @@ function LecturerExamsContent() {
       }),
     });
     await loadData();
+  };
+
+  const handleDeleteExam = async () => {
+    if (!deleteExamTarget || deletingExam) return;
+    setDeletingExam(true);
+    setDeleteExamError(null);
+    try {
+      const res = await fetch(`/api/lecturer/exams/${deleteExamTarget.id}`, {
+        method: "DELETE",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        throw new Error(json.error ?? "Gagal menghapus ujian.");
+      }
+      setDeleteExamTarget(null);
+      await loadData();
+    } catch (err) {
+      setDeleteExamError(
+        err instanceof Error ? err.message : "Gagal menghapus ujian."
+      );
+    } finally {
+      setDeletingExam(false);
+    }
   };
 
   const filtered = exams.filter(
@@ -234,6 +263,18 @@ function LecturerExamsContent() {
                       <span>Kelola Soal & Rubrik</span>
                     </Button>
                   </Link>
+                  <button
+                    type="button"
+                    aria-label={`Hapus ujian ${exam.title}`}
+                    title="Hapus ujian"
+                    onClick={() => {
+                      setDeleteExamError(null);
+                      setDeleteExamTarget(exam);
+                    }}
+                    className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#FECACA] bg-[#FEF2F2] text-[#B91C1C] transition-colors hover:bg-[#FEE2E2]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
               </div>
             ))}
@@ -342,6 +383,48 @@ function LecturerExamsContent() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(deleteExamTarget)}
+        onClose={() => !deletingExam && setDeleteExamTarget(null)}
+        title="Hapus Ujian"
+        description="Mata kuliah dan daftar mahasiswa tetap aman; hanya ujian ini dan datanya yang dihapus."
+      >
+        <div className="space-y-4">
+          {deleteExamError && (
+            <p className="rounded-xl bg-[#FEF2F2] px-3.5 py-2.5 text-xs font-semibold text-[#B91C1C]">
+              {deleteExamError}
+            </p>
+          )}
+          <div className="rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-xs leading-relaxed text-[#7F1D1D]">
+            <p className="font-bold">
+              {deleteExamTarget?.course_code} · {deleteExamTarget?.title}
+            </p>
+            <p className="mt-1">
+              Menghapus ujian ini akan menghapus permanen seluruh soal, rubrik,
+              sesi pengerjaan, jawaban mahasiswa, log aktivitas, dan nilai untuk
+              ujian ini. Mata kuliah dan peserta mahasiswa tetap tersimpan.
+            </p>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button
+              variant="outline"
+              disabled={deletingExam}
+              onClick={() => setDeleteExamTarget(null)}
+            >
+              Batal
+            </Button>
+            <Button
+              variant="danger"
+              disabled={deletingExam}
+              onClick={handleDeleteExam}
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>{deletingExam ? "Menghapus..." : "Ya, Hapus Ujian"}</span>
+            </Button>
+          </div>
+        </div>
       </Modal>
     </AppShell>
   );
