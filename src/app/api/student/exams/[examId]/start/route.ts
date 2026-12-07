@@ -1,17 +1,24 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
+import { logEvent, recordApiMetric } from "@/lib/logger";
 import { isUuid, STANDARD_EXAM_DURATION_MINUTES } from "@/lib/supabase/server";
+
+const SESSION_SELECT =
+  "id, exam_id, student_id, started_at, submitted_at, expires_at, status, current_question_order, last_active_at";
 
 export async function POST(
   _request: Request,
   context: { params: Promise<{ examId: string }> }
 ) {
+  const startedAt = performance.now();
   const auth = await requireRole("student");
   if (!auth) {
+    recordApiMetric("/api/student/exams/[examId]/start", performance.now() - startedAt, false);
     return NextResponse.json({ error: "Akses khusus mahasiswa." }, { status: 403 });
   }
   const { examId } = await context.params;
   if (!isUuid(examId)) {
+    recordApiMetric("/api/student/exams/[examId]/start", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Ujian belum dibuka atau sudah berakhir." },
       { status: 400 }
@@ -19,15 +26,24 @@ export async function POST(
   }
 
   const { supabase, user } = auth;
-  const { data: exam } = await supabase
-    .from("exams")
-    .select(
-      "id, course_id, title, duration_minutes, status, monitoring_config"
-    )
-    .eq("id", examId)
-    .maybeSingle();
+  const [{ data: exam }, { data: existingSession }] = await Promise.all([
+    supabase
+      .from("exams")
+      .select(
+        "id, course_id, title, duration_minutes, status, monitoring_config"
+      )
+      .eq("id", examId)
+      .maybeSingle(),
+    supabase
+      .from("exam_sessions")
+      .select(SESSION_SELECT)
+      .eq("exam_id", examId)
+      .eq("student_id", user.id)
+      .maybeSingle(),
+  ]);
 
   if (!exam || !["published", "ongoing"].includes(exam.status)) {
+    recordApiMetric("/api/student/exams/[examId]/start", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Ujian belum dibuka atau sudah berakhir." },
       { status: 400 }
@@ -43,6 +59,7 @@ export async function POST(
     .maybeSingle();
 
   if (!enrolled) {
+    recordApiMetric("/api/student/exams/[examId]/start", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Anda tidak terdaftar pada mata kuliah ini." },
       { status: 403 }
@@ -51,17 +68,14 @@ export async function POST(
 
   const now = new Date();
   const nowIso = now.toISOString();
-
-  let { data: examSession } = await supabase
-    .from("exam_sessions")
-    .select("*")
-    .eq("exam_id", exam.id)
-    .eq("student_id", user.id)
-    .maybeSingle();
+  let examSession = existingSession;
 
   if (!examSession) {
+    const durationMinutes = Number(
+      exam.duration_minutes ?? STANDARD_EXAM_DURATION_MINUTES
+    );
     const expiresAt = new Date(
-      now.getTime() + STANDARD_EXAM_DURATION_MINUTES * 60 * 1000
+      now.getTime() + durationMinutes * 60 * 1000
     ).toISOString();
 
     const { data: createdSession, error: insErr } = await supabase
@@ -76,18 +90,24 @@ export async function POST(
         current_question_order: 1,
         last_active_at: nowIso,
       })
-      .select("*")
+      .select(SESSION_SELECT)
       .single();
 
     if (insErr && insErr.code === "23505") {
       const { data: refetched } = await supabase
         .from("exam_sessions")
-        .select("*")
+        .select(SESSION_SELECT)
         .eq("exam_id", exam.id)
         .eq("student_id", user.id)
         .maybeSingle();
       examSession = refetched;
     } else if (insErr || !createdSession) {
+      logEvent("error", "api_error", "Failed to create exam_session", {
+        exam_id: exam.id,
+        student_id: user.id,
+        error: insErr?.message,
+      });
+      recordApiMetric("/api/student/exams/[examId]/start", performance.now() - startedAt, false);
       return NextResponse.json(
         { error: "Gagal memulai sesi ujian." },
         { status: 500 }
@@ -107,7 +127,7 @@ export async function POST(
           submitted_at: examSession.submitted_at ?? nowIso,
         })
         .eq("id", examSession.id)
-        .select("*")
+        .select(SESSION_SELECT)
         .single();
       if (expiredSession) examSession = expiredSession;
     } else {
@@ -118,13 +138,14 @@ export async function POST(
           last_active_at: nowIso,
         })
         .eq("id", examSession.id)
-        .select("*")
+        .select(SESSION_SELECT)
         .single();
       if (activeSession) examSession = activeSession;
     }
   }
 
   if (!examSession) {
+    recordApiMetric("/api/student/exams/[examId]/start", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Sesi ujian tidak dapat dimuat." },
       { status: 500 }
@@ -155,6 +176,7 @@ export async function POST(
     Math.floor((new Date(examSession.expires_at).getTime() - now.getTime()) / 1000)
   );
 
+  recordApiMetric("/api/student/exams/[examId]/start", performance.now() - startedAt, true);
   return NextResponse.json({
     server_now: nowIso,
     remaining_seconds: remainingSeconds,

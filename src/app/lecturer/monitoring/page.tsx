@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import {
   AlertTriangle,
   Bell,
   Check,
   CheckCheck,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Navigation,
@@ -18,6 +19,7 @@ import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Modal } from "@/components/ui/Modal";
 import { getLecturerNavItems } from "@/components/lecturer/lecturer-nav";
 import { isSyntheticStudentEmail } from "@/lib/student-identity";
+import { createSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import { formatDurationSeconds, formatTimeID } from "@/lib/utils";
 
 interface ActivityEntry {
@@ -122,12 +124,17 @@ export default function LiveMonitoringPage() {
   const [expandedActivityId, setExpandedActivityId] = useState<string | null>(
     null
   );
+  const [page, setPage] = useState(1);
   const [messageText, setMessageText] = useState("");
   const [sendingMessage, setSendingMessage] = useState(false);
   const [messageFeedback, setMessageFeedback] = useState<{
     type: "success" | "error";
     text: string;
   } | null>(null);
+
+  const inFlightRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const realtimeTimerRef = useRef<number | null>(null);
 
   const selectedStudent =
     data?.students.find((s) => s.student_id === selectedStudentId) ?? null;
@@ -140,10 +147,23 @@ export default function LiveMonitoringPage() {
 
   const fetchMonitoring = useCallback(
     async (targetExamId?: string, silent = false) => {
+      if (silent && (inFlightRef.current || document.hidden)) return;
+      inFlightRef.current = true;
       if (!silent) setLoading(true);
+
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       try {
-        const query = targetExamId ? `?examId=${encodeURIComponent(targetExamId)}` : "";
-        const res = await fetch(`/api/lecturer/monitoring${query}`);
+        const params = new URLSearchParams({ limit: "100" });
+        if (targetExamId) params.set("examId", targetExamId);
+        const res = await fetch(`/api/lecturer/monitoring?${params.toString()}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
         const json = await res.json();
         if (!res.ok) {
           setError(json.error ?? "Gagal memuat data monitoring.");
@@ -154,9 +174,13 @@ export default function LiveMonitoringPage() {
         if (!targetExamId && json.selectedExam?.id) {
           setExamId(json.selectedExam.id);
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") {
+          return;
+        }
         setError("Koneksi monitoring terputus. Mencoba menyambung ulang...");
       } finally {
+        inFlightRef.current = false;
         if (!silent) setLoading(false);
       }
     },
@@ -172,22 +196,104 @@ export default function LiveMonitoringPage() {
       .catch(() => {});
   }, []);
 
+  // Adaptive 8s polling (paused while tab hidden) + selective Supabase Realtime triggers
   useEffect(() => {
     fetchMonitoring(examId || undefined, false);
-    const interval = setInterval(() => {
+    const interval = window.setInterval(() => {
       fetchMonitoring(examId || undefined, true);
-    }, 2500);
-    return () => clearInterval(interval);
+    }, 8000);
+
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        fetchMonitoring(examId || undefined, true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+
+    let channel: ReturnType<ReturnType<typeof createSupabaseBrowserClient>["channel"]> | null =
+      null;
+    let supabaseClient: ReturnType<typeof createSupabaseBrowserClient> | null = null;
+
+    if (examId && isSupabaseConfigured()) {
+      try {
+        supabaseClient = createSupabaseBrowserClient();
+        const triggerSilentRefresh = () => {
+          if (document.hidden || realtimeTimerRef.current) return;
+          realtimeTimerRef.current = window.setTimeout(() => {
+            realtimeTimerRef.current = null;
+            fetchMonitoring(examId, true);
+          }, 2500);
+        };
+
+        channel = supabaseClient
+          .channel(`monitoring-${examId}`)
+          .on(
+            "postgres_changes",
+            {
+              event: "*",
+              schema: "public",
+              table: "exam_sessions",
+              filter: `exam_id=eq.${examId}`,
+            },
+            triggerSilentRefresh
+          )
+          .on(
+            "postgres_changes",
+            {
+              event: "INSERT",
+              schema: "public",
+              table: "activity_logs",
+            },
+            triggerSilentRefresh
+          )
+          .subscribe();
+      } catch {
+        // Fallback polling continues seamlessly
+      }
+    }
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      if (realtimeTimerRef.current) {
+        window.clearTimeout(realtimeTimerRef.current);
+        realtimeTimerRef.current = null;
+      }
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+      }
+      if (supabaseClient && channel) {
+        void supabaseClient.removeChannel(channel);
+      }
+    };
   }, [examId, fetchMonitoring]);
 
-  const filteredStudents = (data?.students ?? []).filter((s) => {
+  const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      s.full_name.toLowerCase().includes(q) ||
-      s.student_number.toLowerCase().includes(q)
-    );
-  });
+    return (data?.students ?? []).filter((s) => {
+      if (!q) return true;
+      return (
+        s.full_name.toLowerCase().includes(q) ||
+        s.student_number.toLowerCase().includes(q)
+      );
+    });
+  }, [data?.students, search]);
+
+  const PAGE_SIZE = 25;
+  const totalPages = Math.max(1, Math.ceil(filteredStudents.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedStudents = useMemo(
+    () =>
+      filteredStudents.slice(
+        (safePage - 1) * PAGE_SIZE,
+        safePage * PAGE_SIZE
+      ),
+    [filteredStudents, safePage]
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [search, examId]);
 
   const getStudentCardStyle = (s: MonitoredStudent) => {
     if (s.status === "inactive" || s.high_severity_count > 0) {
@@ -323,7 +429,7 @@ export default function LiveMonitoringPage() {
             Live Monitoring Ujian
           </h1>
           <p className="mt-1 text-sm text-[#52607A]">
-            Pembaruan otomatis setiap 2,5 detik. Sinkron terakhir:{" "}
+            Pembaruan otomatis setiap 8 detik + realtime. Sinkron terakhir:{" "}
             {data?.server_time ? formatTimeID(data.server_time) : "-"}
           </p>
         </div>
@@ -399,8 +505,9 @@ export default function LiveMonitoringPage() {
                 Tidak ada peserta yang sesuai dengan pencarian.
               </p>
             ) : (
+              <>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {filteredStudents.map((s) => {
+                {pagedStudents.map((s) => {
                   const style = getStudentCardStyle(s);
                   const initials = s.full_name
                     .split(" ")
@@ -448,6 +555,14 @@ export default function LiveMonitoringPage() {
                           )}
                         </div>
 
+                        <p className="mt-1 text-[11px] text-[#64748B]">
+                          {s.last_saved_at
+                            ? `Autosave ${formatTimeID(s.last_saved_at)}`
+                            : s.last_active_at
+                              ? `Aktif ${formatTimeID(s.last_active_at)}`
+                              : "Belum ada aktivitas"}
+                        </p>
+
                         {/* Compact Progress Bar */}
                         <div className="mx-auto mt-2.5 h-1.5 w-28 overflow-hidden rounded-full bg-white/80">
                           <div
@@ -469,6 +584,42 @@ export default function LiveMonitoringPage() {
                   );
                 })}
               </div>
+
+              {totalPages > 1 && (
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-xs text-[#52607A]">
+                  <span>
+                    Menampilkan {(safePage - 1) * PAGE_SIZE + 1}–
+                    {Math.min(safePage * PAGE_SIZE, filteredStudents.length)}{" "}
+                    dari {filteredStudents.length} peserta
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                      className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-slate-200 px-3 font-semibold text-[#1E293B] hover:bg-[#F3F5FD] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                      <span>Sebelumnya</span>
+                    </button>
+                    <span className="font-bold text-[#1E293B]">
+                      {safePage} / {totalPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() =>
+                        setPage((p) => Math.min(totalPages, p + 1))
+                      }
+                      className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-full border border-slate-200 px-3 font-semibold text-[#1E293B] hover:bg-[#F3F5FD] disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      <span>Berikutnya</span>
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
+              </>
             )}
           </div>
         </div>

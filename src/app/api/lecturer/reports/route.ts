@@ -55,54 +55,71 @@ export async function GET(request: Request) {
     new Set(sessionsList.map((s) => String(s.student_id)))
   );
 
-  let studentsList: Array<{
-    id: string;
-    full_name: string;
-    email: string;
-    student_number: string | null;
-  }> = [];
-  if (studentIds.length > 0) {
-    const { data: usersData } = await supabase
-      .from("users")
-      .select("id, full_name, email, student_number")
-      .in("id", studentIds);
-    studentsList = usersData ?? [];
-  }
+  const [usersRes, gradesRes, actRes] = await Promise.all([
+    studentIds.length > 0
+      ? supabase
+          .from("users")
+          .select("id, full_name, email, student_number")
+          .in("id", studentIds)
+      : Promise.resolve({
+          data: [] as Array<{
+            id: string;
+            full_name: string;
+            email: string;
+            student_number: string | null;
+          }>,
+        }),
+    sessionIds.length > 0
+      ? supabase
+          .from("grades")
+          .select("session_id, total_score, grading_status")
+          .in("session_id", sessionIds)
+      : Promise.resolve({
+          data: [] as Array<{
+            session_id: string;
+            total_score: number;
+            grading_status: string;
+          }>,
+        }),
+    sessionIds.length > 0
+      ? supabase
+          .from("activity_logs")
+          .select("session_id, severity")
+          .in("session_id", sessionIds)
+      : Promise.resolve({
+          data: [] as Array<{ session_id: string; severity: string }>,
+        }),
+  ]);
 
-  let gradesList: Array<{
-    session_id: string;
-    total_score: number;
-    grading_status: string;
-  }> = [];
-  let activitiesList: Array<{ session_id: string; severity: string }> = [];
-
-  if (sessionIds.length > 0) {
-    const [{ data: gData }, { data: actData }] = await Promise.all([
-      supabase
-        .from("grades")
-        .select("session_id, total_score, grading_status")
-        .in("session_id", sessionIds),
-      supabase
-        .from("activity_logs")
-        .select("session_id, severity")
-        .in("session_id", sessionIds),
-    ]);
-    gradesList = (gData ?? []).map((g) => ({
-      ...g,
-      total_score: Number(g.total_score),
-    }));
-    activitiesList = actData ?? [];
+  const examMap = new Map(lecturerExams.map((e) => [e.id, e]));
+  const courseMap = new Map(coursesList.map((c) => [c.id, c]));
+  const studentMap = new Map((usersRes.data ?? []).map((u) => [u.id, u]));
+  const gradeMap = new Map(
+    (gradesRes.data ?? []).map((g) => [
+      g.session_id,
+      { ...g, total_score: Number(g.total_score) },
+    ])
+  );
+  const activityStatsMap = new Map<
+    string,
+    { total: number; high: number }
+  >();
+  for (const act of actRes.data ?? []) {
+    const stat = activityStatsMap.get(act.session_id) ?? { total: 0, high: 0 };
+    stat.total += 1;
+    if (act.severity === "high") stat.high += 1;
+    activityStatsMap.set(act.session_id, stat);
   }
 
   const rows = sessionsList.map((s) => {
     const sessionId = String(s.id);
     const examId = String(s.exam_id);
     const studentId = String(s.student_id);
-    const exam = lecturerExams.find((e) => e.id === examId)!;
-    const course = coursesList.find((c) => c.id === exam?.course_id);
-    const student = studentsList.find((u) => u.id === studentId);
-    const grade = gradesList.find((g) => g.session_id === sessionId);
-    const activities = activitiesList.filter((l) => l.session_id === sessionId);
+    const exam = examMap.get(examId);
+    const course = exam ? courseMap.get(exam.course_id) : undefined;
+    const student = studentMap.get(studentId);
+    const grade = gradeMap.get(sessionId);
+    const actStat = activityStatsMap.get(sessionId);
 
     return {
       session_id: sessionId,
@@ -117,9 +134,8 @@ export async function GET(request: Request) {
       submitted_at: (s.submitted_at as string | null) ?? "",
       total_score: grade ? grade.total_score : null,
       grading_status: grade ? grade.grading_status : "pending",
-      activity_count: activities.length,
-      high_severity_count: activities.filter((a) => a.severity === "high")
-        .length,
+      activity_count: actStat?.total ?? 0,
+      high_severity_count: actStat?.high ?? 0,
     };
   });
 

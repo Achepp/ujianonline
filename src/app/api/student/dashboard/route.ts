@@ -1,19 +1,16 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
+import { recordApiMetric } from "@/lib/logger";
 
 export async function GET() {
+  const startedAt = performance.now();
   const session = await requireRole("student");
   if (!session) {
+    recordApiMetric("/api/student/dashboard", performance.now() - startedAt, false);
     return NextResponse.json({ error: "Akses khusus mahasiswa." }, { status: 403 });
   }
 
   const { supabase, user } = session;
-
-  try {
-    await supabase.rpc("claim_pending_invitations");
-  } catch {
-    // Ignore if RPC not yet deployed
-  }
 
   const { data: memberships } = await supabase
     .from("course_members")
@@ -24,6 +21,7 @@ export async function GET() {
   const enrolledCourseIds = (memberships ?? []).map((m) => m.course_id);
 
   if (enrolledCourseIds.length === 0) {
+    recordApiMetric("/api/student/dashboard", performance.now() - startedAt, true);
     return NextResponse.json({
       student: user,
       selectedCourseId: session.courseId ?? null,
@@ -53,36 +51,52 @@ export async function GET() {
   const lecturerIds = Array.from(
     new Set(coursesList.map((c) => c.lecturer_id))
   );
+  const examIds = examsList.map((e) => e.id);
+
+  const [lecturersRes, questionsRes, sessionsRes] = await Promise.all([
+    lecturerIds.length > 0
+      ? supabase.from("users").select("id, full_name").in("id", lecturerIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; full_name: string }> }),
+    examIds.length > 0
+      ? supabase.from("questions").select("id, exam_id").in("exam_id", examIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; exam_id: string }> }),
+    examIds.length > 0
+      ? supabase
+          .from("exam_sessions")
+          .select("exam_id, status, submitted_at")
+          .eq("student_id", user.id)
+          .in("exam_id", examIds)
+      : Promise.resolve({
+          data: [] as Array<{
+            exam_id: string;
+            status: string;
+            submitted_at: string | null;
+          }>,
+        }),
+  ]);
+
   const lecturerMap = new Map<string, string>();
-  if (lecturerIds.length > 0) {
-    const { data: lecturers } = await supabase
-      .from("users")
-      .select("id, full_name")
-      .in("id", lecturerIds);
-    for (const lec of lecturers ?? []) {
-      lecturerMap.set(lec.id, lec.full_name);
-    }
+  for (const lec of lecturersRes.data ?? []) {
+    lecturerMap.set(lec.id, lec.full_name);
   }
 
-  const examIds = examsList.map((e) => e.id);
-  let questionsList: Array<{ id: string; exam_id: string }> = [];
-  let sessionsList: Array<{
-    exam_id: string;
-    status: string;
-    submitted_at: string | null;
-  }> = [];
+  const questionCountByExam = new Map<string, number>();
+  for (const q of questionsRes.data ?? []) {
+    questionCountByExam.set(
+      q.exam_id,
+      (questionCountByExam.get(q.exam_id) ?? 0) + 1
+    );
+  }
 
-  if (examIds.length > 0) {
-    const [{ data: qData }, { data: sData }] = await Promise.all([
-      supabase.from("questions").select("id, exam_id").in("exam_id", examIds),
-      supabase
-        .from("exam_sessions")
-        .select("exam_id, status, submitted_at")
-        .eq("student_id", user.id)
-        .in("exam_id", examIds),
-    ]);
-    questionsList = qData ?? [];
-    sessionsList = sData ?? [];
+  const sessionByExam = new Map<
+    string,
+    { status: string; submitted_at: string | null }
+  >();
+  for (const s of sessionsRes.data ?? []) {
+    sessionByExam.set(s.exam_id, {
+      status: s.status,
+      submitted_at: s.submitted_at,
+    });
   }
 
   const courseMap = new Map(coursesList.map((c) => [c.id, c]));
@@ -98,10 +112,7 @@ export async function GET() {
   // STRICT: Zero grade or rubric fields returned to students
   const exams = examsList.map((e) => {
     const course = courseMap.get(e.course_id);
-    const questionCount = questionsList.filter(
-      (q) => q.exam_id === e.id
-    ).length;
-    const examSession = sessionsList.find((s) => s.exam_id === e.id);
+    const examSession = sessionByExam.get(e.id);
 
     return {
       id: e.id,
@@ -114,12 +125,13 @@ export async function GET() {
       start_time: e.start_time,
       end_time: e.end_time,
       status: e.status,
-      question_count: questionCount,
+      question_count: questionCountByExam.get(e.id) ?? 0,
       session_status: examSession?.status ?? "not_started",
       submitted_at: examSession?.submitted_at ?? null,
     };
   });
 
+  recordApiMetric("/api/student/dashboard", performance.now() - startedAt, true);
   return NextResponse.json({
     student: user,
     selectedCourseId: session.courseId ?? null,

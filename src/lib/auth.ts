@@ -1,9 +1,35 @@
-import type { SupabaseClient, User as SupabaseAuthUser } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { cookies } from "next/headers";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { PublicUser, UserRole } from "@/types/database";
 
 const COURSE_COOKIE_NAME = "smart_exam_course_id";
+const PROFILE_CACHE_TTL_MS = 60_000;
+const PROFILE_CACHE_MAX_ENTRIES = 500;
+
+const profileCache = new Map<
+  string,
+  { profile: PublicUser; expiresAt: number }
+>();
+
+export function invalidateUserProfileCache(userId?: string) {
+  if (!userId) {
+    profileCache.clear();
+    return;
+  }
+  profileCache.delete(userId);
+}
+
+function cacheUserProfile(profile: PublicUser) {
+  if (profileCache.size >= PROFILE_CACHE_MAX_ENTRIES) {
+    const oldestKey = profileCache.keys().next().value;
+    if (oldestKey) profileCache.delete(oldestKey);
+  }
+  profileCache.set(profile.id, {
+    profile,
+    expiresAt: Date.now() + PROFILE_CACHE_TTL_MS,
+  });
+}
 
 export async function setSelectedCourseCookie(courseId?: string) {
   const cookieStore = await cookies();
@@ -25,10 +51,21 @@ export async function clearSelectedCourseCookie() {
   cookieStore.delete(COURSE_COOKIE_NAME);
 }
 
+export interface AuthUserIdentity {
+  id: string;
+  email?: string | null;
+  user_metadata?: Record<string, unknown>;
+}
+
 export async function ensureUserProfile(
   supabase: SupabaseClient,
-  authUser: SupabaseAuthUser
+  authUser: AuthUserIdentity
 ): Promise<PublicUser | null> {
+  const cached = profileCache.get(authUser.id);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.profile;
+  }
+
   const { data: existing, error: fetchError } = await supabase
     .from("users")
     .select("id, full_name, email, role, student_number, created_at")
@@ -36,7 +73,9 @@ export async function ensureUserProfile(
     .maybeSingle();
 
   if (existing) {
-    return existing as PublicUser;
+    const profile = existing as PublicUser;
+    cacheUserProfile(profile);
+    return profile;
   }
 
   if (fetchError && fetchError.code === "42P01") {
@@ -70,7 +109,11 @@ export async function ensureUserProfile(
     .select("id, full_name, email, role, student_number, created_at")
     .maybeSingle();
 
-  return (created as PublicUser | null) ?? null;
+  const createdProfile = (created as PublicUser | null) ?? null;
+  if (createdProfile) {
+    cacheUserProfile(createdProfile);
+  }
+  return createdProfile;
 }
 
 export async function getServerSession(): Promise<{
@@ -80,14 +123,40 @@ export async function getServerSession(): Promise<{
 } | null> {
   try {
     const supabase = await createSupabaseServerClient();
-    const {
-      data: { user: authUser },
-      error,
-    } = await supabase.auth.getUser();
+    let authIdentity: AuthUserIdentity | null = null;
 
-    if (error || !authUser) return null;
+    // Verify JWT locally via cached JWKS (<1ms) when asymmetric signing keys are active
+    const { data: claimsData, error: claimsError } =
+      await supabase.auth.getClaims();
 
-    const profile = await ensureUserProfile(supabase, authUser);
+    if (!claimsError && claimsData?.claims?.sub) {
+      authIdentity = {
+        id: String(claimsData.claims.sub),
+        email:
+          typeof claimsData.claims.email === "string"
+            ? claimsData.claims.email
+            : null,
+        user_metadata:
+          (claimsData.claims.user_metadata as Record<string, unknown> | undefined) ??
+          {},
+      };
+    } else {
+      const {
+        data: { user: authUser },
+        error,
+      } = await supabase.auth.getUser();
+      if (!error && authUser) {
+        authIdentity = {
+          id: authUser.id,
+          email: authUser.email,
+          user_metadata: (authUser.user_metadata ?? {}) as Record<string, unknown>,
+        };
+      }
+    }
+
+    if (!authIdentity) return null;
+
+    const profile = await ensureUserProfile(supabase, authIdentity);
     if (!profile) return null;
 
     const cookieStore = await cookies();

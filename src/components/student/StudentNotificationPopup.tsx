@@ -40,8 +40,11 @@ export function StudentNotificationPopup() {
 
   useEffect(() => {
     let active = true;
+    let inFlight = false;
 
     const fetchUnread = async () => {
+      if (!active || inFlight || document.hidden) return;
+      inFlight = true;
       try {
         const res = await fetch("/api/student/notifications", {
           cache: "no-store",
@@ -53,55 +56,25 @@ export function StudentNotificationPopup() {
         }
       } catch {
         // Ignore transient network errors
+      } finally {
+        inFlight = false;
       }
     };
 
-    // Real-time SSE connection
-    let eventSource: EventSource | null = null;
-    try {
-      eventSource = new EventSource("/api/student/notifications/stream");
-
-      eventSource.addEventListener("init", (evt) => {
-        if (!active) return;
-        try {
-          const parsed = JSON.parse((evt as MessageEvent).data) as {
-            notifications?: IncomingNotification[];
-          };
-          if (Array.isArray(parsed.notifications)) {
-            mergeNotifications(parsed.notifications);
-          }
-        } catch {
-          // Ignore malformed event
-        }
-      });
-
-      eventSource.addEventListener("notification", (evt) => {
-        if (!active) return;
-        try {
-          const parsed = JSON.parse(
-            (evt as MessageEvent).data
-          ) as IncomingNotification;
-          if (parsed && parsed.id) {
-            mergeNotifications([parsed]);
-          }
-        } catch {
-          // Ignore malformed event
-        }
-      });
-    } catch {
-      // Fallback polling below handles environments without EventSource
-    }
-
-    // Initial fetch + lightweight fallback polling every 3s for reliability
+    // Initial fetch + lightweight visibility-aware polling (15s) to avoid serverless stream fan-out
     fetchUnread();
-    const pollId = window.setInterval(fetchUnread, 3000);
+    const pollId = window.setInterval(fetchUnread, 15_000);
+    const onVisibilityChange = () => {
+      if (!document.hidden) {
+        void fetchUnread();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       active = false;
       window.clearInterval(pollId);
-      if (eventSource) {
-        eventSource.close();
-      }
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [mergeNotifications]);
 

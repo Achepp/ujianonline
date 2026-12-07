@@ -87,6 +87,10 @@ export function ContourWavesCanvas() {
     const clock = new THREE.Clock();
 
     const renderFrame = () => {
+      if (document.hidden) {
+        frameId = 0;
+        return;
+      }
       const elapsed = clock.getElapsedTime();
       if (!prefersReducedMotion) {
         for (const item of lines) {
@@ -106,6 +110,12 @@ export function ContourWavesCanvas() {
       }
     };
 
+    const onVisibilityChange = () => {
+      if (!document.hidden && !prefersReducedMotion && frameId === 0) {
+        frameId = window.requestAnimationFrame(renderFrame);
+      }
+    };
+
     renderFrame();
 
     const onResize = () => {
@@ -121,9 +131,11 @@ export function ContourWavesCanvas() {
     };
 
     window.addEventListener("resize", onResize);
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       window.removeEventListener("resize", onResize);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       if (frameId) window.cancelAnimationFrame(frameId);
       lines.forEach(({ line }) => {
         line.geometry.dispose();

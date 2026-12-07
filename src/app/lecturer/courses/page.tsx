@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import * as XLSX from "xlsx";
 import { AppShell } from "@/components/ui/AppShell";
 import { getLecturerNavItems } from "@/components/lecturer/lecturer-nav";
 import { Button, Modal, StatePanel } from "@/components/ui/primitives";
@@ -138,7 +137,8 @@ export default function LecturerCoursesPage() {
     }
   };
 
-  const handleDownloadTemplate = () => {
+  const handleDownloadTemplate = async () => {
+    const XLSX = await import("xlsx");
     const sampleData = [
       {
         NIM: "261011700719",
@@ -171,6 +171,7 @@ export default function LecturerCoursesPage() {
     setExcelFileName(file.name);
 
     try {
+      const XLSX = await import("xlsx");
       const buffer = await file.arrayBuffer();
       const workbook = XLSX.read(buffer, { type: "array" });
       const firstSheetName = workbook.SheetNames[0];

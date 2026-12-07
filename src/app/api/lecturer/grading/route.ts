@@ -87,66 +87,69 @@ export async function GET(request: Request) {
     new Set(sessionsList.map((s) => String(s.exam_id)))
   );
 
-  let studentsList: Array<{
-    id: string;
-    full_name: string;
-    student_number: string | null;
-  }> = [];
-  if (studentIds.length > 0) {
-    const { data: usersData } = await supabase
-      .from("users")
-      .select("id, full_name, student_number")
-      .in("id", studentIds);
-    studentsList = usersData ?? [];
-  }
+  const [usersRes, questionsRes] = await Promise.all([
+    studentIds.length > 0
+      ? supabase
+          .from("users")
+          .select("id, full_name, student_number")
+          .in("id", studentIds)
+      : Promise.resolve({
+          data: [] as Array<{
+            id: string;
+            full_name: string;
+            student_number: string | null;
+          }>,
+        }),
+    usedExamIds.length > 0
+      ? supabase
+          .from("questions")
+          .select("id, exam_id, question_text, question_type, question_order, weight")
+          .in("exam_id", usedExamIds)
+          .order("question_order", { ascending: true })
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+  ]);
 
-  let questionsList: Question[] = [];
-  if (usedExamIds.length > 0) {
-    const { data: qData } = await supabase
-      .from("questions")
-      .select("*")
-      .in("exam_id", usedExamIds)
-      .order("question_order", { ascending: true });
-    questionsList = (qData ?? []).map((q) => ({
-      ...q,
-      weight: Number(q.weight),
-    }));
-  }
+  const studentsList = usersRes.data ?? [];
+  const questionsList: Question[] = (questionsRes.data ?? []).map((q) => ({
+    id: String(q.id),
+    exam_id: String(q.exam_id),
+    question_text: String(q.question_text),
+    question_type: "essay",
+    question_order: Number(q.question_order),
+    weight: Number(q.weight),
+  }));
 
   const questionIds = questionsList.map((q) => q.id);
-  let rubricsList: Rubric[] = [];
-  if (questionIds.length > 0) {
-    const { data: rData } = await supabase
-      .from("rubrics")
-      .select("*")
-      .in("question_id", questionIds);
-    rubricsList = (rData ?? []).map((r) => ({
-      ...r,
-      max_score: Number(r.max_score),
-    }));
-  }
 
-  let answersList: Answer[] = [];
-  let gradesList: Array<Record<string, unknown>> = [];
-  let activitiesList: Array<{ session_id: string }> = [];
+  const [rubricsRes, answersRes, gradesRes, activitiesRes] = await Promise.all([
+    questionIds.length > 0
+      ? supabase.from("rubrics").select("*").in("question_id", questionIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    sessionIds.length > 0
+      ? supabase.from("answers").select("*").in("session_id", sessionIds)
+      : Promise.resolve({ data: [] as Answer[] }),
+    sessionIds.length > 0
+      ? supabase.from("grades").select("*").in("session_id", sessionIds)
+      : Promise.resolve({ data: [] as Array<Record<string, unknown>> }),
+    sessionIds.length > 0
+      ? supabase
+          .from("activity_logs")
+          .select("session_id")
+          .in("session_id", sessionIds)
+      : Promise.resolve({ data: [] as Array<{ session_id: string }> }),
+  ]);
 
-  if (sessionIds.length > 0) {
-    const [
-      { data: aData },
-      { data: gData },
-      { data: actData },
-    ] = await Promise.all([
-      supabase.from("answers").select("*").in("session_id", sessionIds),
-      supabase.from("grades").select("*").in("session_id", sessionIds),
-      supabase
-        .from("activity_logs")
-        .select("session_id")
-        .in("session_id", sessionIds),
-    ]);
-    answersList = aData ?? [];
-    gradesList = gData ?? [];
-    activitiesList = actData ?? [];
-  }
+  const rubricsList: Rubric[] = (rubricsRes.data ?? []).map((r) => ({
+    id: String(r.id),
+    question_id: String(r.question_id),
+    criterion_name: String(r.criterion_name),
+    description: String(r.description ?? ""),
+    max_score: Number(r.max_score),
+    evaluation_guidelines: String(r.evaluation_guidelines ?? ""),
+  }));
+  const answersList: Answer[] = answersRes.data ?? [];
+  const gradesList: Array<Record<string, unknown>> = gradesRes.data ?? [];
+  const activitiesList: Array<{ session_id: string }> = activitiesRes.data ?? [];
 
   const gradeIds = gradesList.map((g) => String(g.id));
   let gradeDetailsList: Array<Record<string, unknown>> = [];
@@ -158,18 +161,59 @@ export async function GET(request: Request) {
     gradeDetailsList = gdData ?? [];
   }
 
+  // O(1) lookup maps
+  const examMap = new Map(lecturerExams.map((e) => [String(e.id), e]));
+  const courseMap = new Map(coursesList.map((c) => [c.id, c]));
+  const studentMap = new Map(studentsList.map((u) => [u.id, u]));
+  const questionsByExam = new Map<string, Question[]>();
+  for (const q of questionsList) {
+    const arr = questionsByExam.get(q.exam_id) ?? [];
+    arr.push(q);
+    questionsByExam.set(q.exam_id, arr);
+  }
+  const rubricsByQuestion = new Map<string, Rubric[]>();
+  for (const r of rubricsList) {
+    const arr = rubricsByQuestion.get(r.question_id) ?? [];
+    arr.push(r);
+    rubricsByQuestion.set(r.question_id, arr);
+  }
+  const answersBySession = new Map<string, Map<string, Answer>>();
+  for (const a of answersList) {
+    let qMap = answersBySession.get(a.session_id);
+    if (!qMap) {
+      qMap = new Map();
+      answersBySession.set(a.session_id, qMap);
+    }
+    qMap.set(a.question_id, a);
+  }
+  const gradeBySession = new Map(
+    gradesList.map((g) => [String(g.session_id), g])
+  );
+  const detailsByGrade = new Map<string, Array<Record<string, unknown>>>();
+  for (const d of gradeDetailsList) {
+    const gid = String(d.grade_id);
+    const arr = detailsByGrade.get(gid) ?? [];
+    arr.push(d);
+    detailsByGrade.set(gid, arr);
+  }
+  const activityCountBySession = new Map<string, number>();
+  for (const l of activitiesList) {
+    activityCountBySession.set(
+      l.session_id,
+      (activityCountBySession.get(l.session_id) ?? 0) + 1
+    );
+  }
+
   const submissions = sessionsList.map((session) => {
     const sessionId = String(session.id);
     const examId = String(session.exam_id);
     const studentId = String(session.student_id);
-    const exam = lecturerExams.find((e) => e.id === examId)!;
-    const course = coursesList.find((c) => c.id === exam?.course_id);
-    const student = studentsList.find((u) => u.id === studentId);
-    const questions = questionsList
-      .filter((q) => q.exam_id === examId)
-      .sort((a, b) => a.question_order - b.question_order);
-    const answers = answersList.filter((a) => a.session_id === sessionId);
-    const rawGrade = gradesList.find((g) => g.session_id === sessionId) ?? null;
+    const exam = examMap.get(examId);
+    const course = exam ? courseMap.get(String(exam.course_id)) : undefined;
+    const student = studentMap.get(studentId);
+    const questions = questionsByExam.get(examId) ?? [];
+    const answersMapForSession = answersBySession.get(sessionId);
+    const rawGrade = gradeBySession.get(sessionId) ?? null;
     const grade = rawGrade
       ? {
           id: String(rawGrade.id),
@@ -183,12 +227,10 @@ export async function GET(request: Request) {
         }
       : null;
 
-    const details = grade
-      ? gradeDetailsList.filter((d) => d.grade_id === grade.id)
-      : [];
-    const activityCount = activitiesList.filter(
-      (l) => l.session_id === sessionId
-    ).length;
+    const details = grade ? detailsByGrade.get(grade.id) ?? [] : [];
+    const detailMap = new Map(
+      details.map((d) => [`${String(d.question_id)}:${String(d.rubric_id)}`, d])
+    );
 
     return {
       session_id: sessionId,
@@ -200,18 +242,16 @@ export async function GET(request: Request) {
       student_name: student?.full_name ?? "Mahasiswa",
       student_number: student?.student_number ?? "-",
       submitted_at: (session.submitted_at as string | null) ?? null,
-      activity_count: activityCount,
+      activity_count: activityCountBySession.get(sessionId) ?? 0,
       grade,
       items: questions.map((q) => {
-        const rubrics = rubricsList.filter((r) => r.question_id === q.id);
-        const ans = answers.find((a) => a.question_id === q.id);
+        const rubrics = rubricsByQuestion.get(q.id) ?? [];
+        const ans = answersMapForSession?.get(q.id);
         return {
           question: q,
           answer_text: ans?.answer_text ?? "",
           rubrics: rubrics.map((r) => {
-            const detail = details.find(
-              (d) => d.question_id === q.id && d.rubric_id === r.id
-            );
+            const detail = detailMap.get(`${q.id}:${r.id}`);
             return {
               ...r,
               detail_id: detail ? String(detail.id) : null,
@@ -229,7 +269,7 @@ export async function GET(request: Request) {
       id: String(e.id),
       title: String(e.title),
       course_name:
-        coursesList.find((c) => c.id === e.course_id)?.course_name ?? "",
+        courseMap.get(String(e.course_id))?.course_name ?? "",
     })),
     submissions,
   });

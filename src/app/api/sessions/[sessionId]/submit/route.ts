@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
+import { logEvent, recordApiMetric } from "@/lib/logger";
 import { insertAuditLog, isUuid } from "@/lib/supabase/server";
 
 const submitSchema = z.object({
@@ -9,9 +10,10 @@ const submitSchema = z.object({
     .array(
       z.object({
         question_id: z.string(),
-        answer_text: z.string(),
+        answer_text: z.string().max(100_000),
       })
     )
+    .max(100)
     .optional(),
 });
 
@@ -19,12 +21,15 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ sessionId: string }> }
 ) {
+  const startedAt = performance.now();
   const auth = await requireRole("student");
   if (!auth) {
+    recordApiMetric("/api/sessions/[sessionId]/submit", performance.now() - startedAt, false);
     return NextResponse.json({ error: "Akses khusus mahasiswa." }, { status: 403 });
   }
   const { sessionId } = await context.params;
   if (!isUuid(sessionId)) {
+    recordApiMetric("/api/sessions/[sessionId]/submit", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Sesi ujian tidak ditemukan." },
       { status: 404 }
@@ -49,6 +54,7 @@ export async function POST(
     .maybeSingle();
 
   if (!examSession) {
+    recordApiMetric("/api/sessions/[sessionId]/submit", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Sesi ujian tidak ditemukan." },
       { status: 404 }
@@ -60,6 +66,7 @@ export async function POST(
     examSession.status === "submitted" ||
     examSession.status === "time_expired"
   ) {
+    recordApiMetric("/api/sessions/[sessionId]/submit", performance.now() - startedAt, true);
     return NextResponse.json({
       ok: true,
       submitted_at: examSession.submitted_at,
@@ -70,41 +77,73 @@ export async function POST(
   const nowIso = new Date().toISOString();
 
   if (payload.answers && payload.answers.length > 0) {
-    const answerUpserts = payload.answers
-      .filter((item) => isUuid(item.question_id))
-      .map((item) => ({
+    const deduped = new Map<string, string>();
+    for (const item of payload.answers) {
+      if (isUuid(item.question_id)) {
+        deduped.set(item.question_id, item.answer_text);
+      }
+    }
+
+    const answerUpserts = Array.from(deduped.entries()).map(
+      ([questionId, answerText]) => ({
         session_id: sessionId,
-        question_id: item.question_id,
-        answer_text: item.answer_text,
+        question_id: questionId,
+        answer_text: answerText,
         last_saved_at: nowIso,
         submitted_at: nowIso,
-      }));
+      })
+    );
 
     if (answerUpserts.length > 0) {
-      await supabase
+      const { error: upAnsErr } = await supabase
         .from("answers")
         .upsert(answerUpserts, { onConflict: "session_id,question_id" });
+      if (upAnsErr) {
+        logEvent("error", "api_error", "Submit answers upsert failed", {
+          session_id: sessionId,
+          error: upAnsErr.message,
+        });
+        recordApiMetric("/api/sessions/[sessionId]/submit", performance.now() - startedAt, false);
+        return NextResponse.json(
+          { error: "Gagal menyimpan jawaban akhir." },
+          { status: 500 }
+        );
+      }
     }
   }
-
-  await supabase
-    .from("answers")
-    .update({ submitted_at: nowIso })
-    .eq("session_id", sessionId);
 
   const nextStatus =
     payload.reason === "time_expired" ? "time_expired" : "submitted";
 
-  const { error: upErr } = await supabase
-    .from("exam_sessions")
-    .update({
-      status: nextStatus,
-      submitted_at: nowIso,
-      last_active_at: nowIso,
-    })
-    .eq("id", sessionId);
+  const [{ error: markAnsErr }, { error: upErr }] = await Promise.all([
+    supabase
+      .from("answers")
+      .update({ submitted_at: nowIso })
+      .eq("session_id", sessionId)
+      .is("submitted_at", null),
+    supabase
+      .from("exam_sessions")
+      .update({
+        status: nextStatus,
+        submitted_at: nowIso,
+        last_active_at: nowIso,
+      })
+      .eq("id", sessionId),
+  ]);
+
+  if (markAnsErr) {
+    logEvent("warn", "api_error", "Failed to stamp submitted_at on answers", {
+      session_id: sessionId,
+      error: markAnsErr.message,
+    });
+  }
 
   if (upErr) {
+    logEvent("error", "api_error", "Failed to finalize exam_session on submit", {
+      session_id: sessionId,
+      error: upErr.message,
+    });
+    recordApiMetric("/api/sessions/[sessionId]/submit", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Gagal mengumpulkan ujian." },
       { status: 500 }
@@ -119,6 +158,7 @@ export async function POST(
     metadata: { reason: payload.reason },
   });
 
+  recordApiMetric("/api/sessions/[sessionId]/submit", performance.now() - startedAt, true);
   // STRICT: Confirmation only, zero grade data (never read/write grades here)
   return NextResponse.json({
     ok: true,

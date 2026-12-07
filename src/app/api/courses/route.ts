@@ -1,11 +1,15 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
+import { recordApiMetric } from "@/lib/logger";
 import {
   createSupabaseServerClient,
   insertAuditLog,
   isMissingSchemaError,
 } from "@/lib/supabase/server";
+
+const COURSE_CATALOG_CACHE_TTL_MS = 10_000;
+let cachedCatalog: { courses: Array<Record<string, unknown>>; expiresAt: number } | null = null;
 
 const createCourseSchema = z.object({
   course_name: z.string().min(3, "Nama mata kuliah minimal 3 karakter."),
@@ -14,11 +18,25 @@ const createCourseSchema = z.object({
 });
 
 export async function GET() {
+  const startedAt = performance.now();
   try {
+    if (cachedCatalog && cachedCatalog.expiresAt > Date.now()) {
+      recordApiMetric("/api/courses", performance.now() - startedAt, true);
+      return NextResponse.json(
+        { courses: cachedCatalog.courses },
+        {
+          headers: {
+            "Cache-Control": "public, s-maxage=10, stale-while-revalidate=30",
+          },
+        }
+      );
+    }
+
     const supabase = await createSupabaseServerClient();
     const { data, error } = await supabase.rpc("get_public_course_catalog");
 
     if (error) {
+      recordApiMetric("/api/courses", performance.now() - startedAt, false);
       if (isMissingSchemaError(error)) {
         return NextResponse.json(
           {
@@ -51,8 +69,22 @@ export async function GET() {
       created_at: String(row.created_at ?? ""),
     }));
 
-    return NextResponse.json({ courses });
+    cachedCatalog = {
+      courses,
+      expiresAt: Date.now() + COURSE_CATALOG_CACHE_TTL_MS,
+    };
+
+    recordApiMetric("/api/courses", performance.now() - startedAt, true);
+    return NextResponse.json(
+      { courses },
+      {
+        headers: {
+          "Cache-Control": "public, s-maxage=10, stale-while-revalidate=30",
+        },
+      }
+    );
   } catch {
+    recordApiMetric("/api/courses", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Gagal terhubung ke Supabase." },
       { status: 500 }
@@ -104,6 +136,7 @@ export async function POST(request: Request) {
       );
     }
 
+    cachedCatalog = null;
     await insertAuditLog(supabase, {
       user_id: user.id,
       action: "course_created",

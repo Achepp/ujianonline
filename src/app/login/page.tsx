@@ -1,10 +1,18 @@
 "use client";
 
 import React, { Suspense, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ContourWavesCanvas } from "@/components/three/ContourWavesCanvas";
 import { BrandMark } from "@/components/ui/BrandMark";
+
+const ContourWavesCanvas = dynamic(
+  () =>
+    import("@/components/three/ContourWavesCanvas").then(
+      (m) => m.ContourWavesCanvas
+    ),
+  { ssr: false }
+);
 import { Button } from "@/components/ui/primitives";
 import {
   ArrowLeft,
@@ -59,19 +67,34 @@ function LoginFormContent() {
     setError(null);
     setSubmitting(true);
     try {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          identifier: role === "student" ? nimUsername : email,
-          email: role === "lecturer" ? email : undefined,
-          password,
-          courseId: role === "student" && courseId ? courseId : undefined,
-          expectedRole: role,
-        }),
+      const payload = JSON.stringify({
+        identifier: role === "student" ? nimUsername : email,
+        email: role === "lecturer" ? email : undefined,
+        password,
+        courseId: role === "student" && courseId ? courseId : undefined,
+        expectedRole: role,
       });
+
+      let res: Response | null = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        res = await fetch("/api/auth/login", {
+          method: "POST",
+          credentials: "same-origin",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: payload,
+        });
+        if (res.status !== 429 || attempt === 2) break;
+        const jitterMs = 1500 + Math.floor(Math.random() * 1500) + attempt * 1000;
+        await new Promise((resolve) => setTimeout(resolve, jitterMs));
+      }
+
+      if (!res) {
+        setError("Koneksi terputus. Silakan coba lagi.");
+        setSubmitting(false);
+        return;
+      }
+
       let data: { error?: string; redirectTo?: string } = {};
       try {
         data = await res.json();

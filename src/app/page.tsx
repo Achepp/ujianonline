@@ -1,9 +1,17 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { ContourWavesCanvas } from "@/components/three/ContourWavesCanvas";
 import { BrandMark } from "@/components/ui/BrandMark";
+
+const ContourWavesCanvas = dynamic(
+  () =>
+    import("@/components/three/ContourWavesCanvas").then(
+      (m) => m.ContourWavesCanvas
+    ),
+  { ssr: false }
+);
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Button, StatePanel } from "@/components/ui/primitives";
 import { formatDateTimeID } from "@/lib/utils";

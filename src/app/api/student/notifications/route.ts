@@ -14,10 +14,11 @@ export async function GET() {
   const { supabase, user } = auth;
   const { data: rawNotifications } = await supabase
     .from("student_notifications")
-    .select("*")
+    .select("id, exam_id, student_id, sender_id, sender_name, message, created_at, read_at")
     .eq("student_id", user.id)
     .is("read_at", null)
-    .order("created_at", { ascending: true });
+    .order("created_at", { ascending: true })
+    .limit(20);
 
   const list = rawNotifications ?? [];
   const examIds = Array.from(new Set(list.map((n) => n.exam_id)));

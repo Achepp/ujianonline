@@ -1,16 +1,29 @@
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
+import { recordApiMetric } from "@/lib/logger";
 import { isUuid } from "@/lib/supabase/server";
 import { stripHtml } from "@/lib/utils";
 
 export async function GET(request: Request) {
+  const startedAt = performance.now();
   const auth = await requireRole("lecturer");
   if (!auth) {
+    recordApiMetric("/api/lecturer/monitoring", performance.now() - startedAt, false);
     return NextResponse.json({ error: "Akses khusus dosen." }, { status: 403 });
   }
 
   const { searchParams } = new URL(request.url);
   const selectedExamId = searchParams.get("examId");
+  const searchQuery = (searchParams.get("search") ?? "").trim().toLowerCase();
+  const statusFilter = (searchParams.get("status") ?? "").trim().toLowerCase();
+  const pageParam = Number.parseInt(searchParams.get("page") ?? "1", 10);
+  const limitParam = Number.parseInt(searchParams.get("limit") ?? "50", 10);
+  const page = Number.isFinite(pageParam) && pageParam >= 1 ? pageParam : 1;
+  const limit =
+    Number.isFinite(limitParam) && limitParam >= 1
+      ? Math.min(100, limitParam)
+      : 50;
+
   const { supabase, user } = auth;
 
   const { data: lecturerCourses } = await supabase
@@ -20,6 +33,7 @@ export async function GET(request: Request) {
 
   const coursesList = lecturerCourses ?? [];
   const courseIds = coursesList.map((c) => c.id);
+  const courseMap = new Map(coursesList.map((c) => [c.id, c]));
 
   let lecturerExams: Array<Record<string, unknown>> = [];
   if (courseIds.length > 0) {
@@ -38,13 +52,14 @@ export async function GET(request: Request) {
         lecturerExams[0]) ?? null;
 
   if (!targetExam) {
+    recordApiMetric("/api/lecturer/monitoring", performance.now() - startedAt, true);
     return NextResponse.json({
       exams: lecturerExams.map((e) => ({
         id: String(e.id),
         title: String(e.title),
         status: String(e.status),
         course_name:
-          coursesList.find((c) => c.id === e.course_id)?.course_name ?? "",
+          courseMap.get(String(e.course_id))?.course_name ?? "",
       })),
       selectedExam: null,
       summary: {
@@ -57,6 +72,7 @@ export async function GET(request: Request) {
         average_progress: 0,
       },
       students: [],
+      pagination: { page, limit, total: 0, total_pages: 1 },
       recent_alerts: [],
       server_time: new Date().toISOString(),
     });
@@ -64,7 +80,7 @@ export async function GET(request: Request) {
 
   const targetExamId = String(targetExam.id);
   const targetCourseId = String(targetExam.course_id);
-  const course = coursesList.find((c) => c.id === targetCourseId);
+  const course = courseMap.get(targetCourseId);
 
   const [
     { data: questionsData },
@@ -78,12 +94,20 @@ export async function GET(request: Request) {
       .select("student_id")
       .eq("course_id", targetCourseId)
       .eq("enrollment_status", "active"),
-    supabase.from("exam_sessions").select("*").eq("exam_id", targetExamId),
+    supabase
+      .from("exam_sessions")
+      .select(
+        "id, student_id, status, current_question_order, started_at, expires_at, submitted_at, last_active_at"
+      )
+      .eq("exam_id", targetExamId),
     supabase
       .from("student_notifications")
-      .select("*")
+      .select(
+        "id, exam_id, student_id, sender_id, sender_name, message, created_at, read_at"
+      )
       .eq("exam_id", targetExamId)
-      .order("created_at", { ascending: false }),
+      .order("created_at", { ascending: false })
+      .limit(200),
   ]);
 
   const questions = questionsData ?? [];
@@ -94,41 +118,99 @@ export async function GET(request: Request) {
   const studentIds = members.map((m) => m.student_id);
   const sessionIds = sessionsList.map((s) => String(s.id));
 
-  let studentsUsers: Array<{
-    id: string;
-    full_name: string;
-    email: string;
-    student_number: string | null;
-  }> = [];
-  if (studentIds.length > 0) {
-    const { data: usersData } = await supabase
-      .from("users")
-      .select("id, full_name, email, student_number")
-      .in("id", studentIds);
-    studentsUsers = usersData ?? [];
+  const [usersRes, answersRes, activitiesRes] = await Promise.all([
+    studentIds.length > 0
+      ? supabase
+          .from("users")
+          .select("id, full_name, email, student_number")
+          .in("id", studentIds)
+      : Promise.resolve({
+          data: [] as Array<{
+            id: string;
+            full_name: string;
+            email: string;
+            student_number: string | null;
+          }>,
+        }),
+    sessionIds.length > 0
+      ? supabase
+          .from("answers")
+          .select("session_id, answer_text, last_saved_at")
+          .in("session_id", sessionIds)
+      : Promise.resolve({
+          data: [] as Array<{
+            session_id: string;
+            answer_text: string;
+            last_saved_at: string;
+          }>,
+        }),
+    sessionIds.length > 0
+      ? supabase
+          .from("activity_logs")
+          .select(
+            "id, session_id, activity_type, activity_details, occurred_at, severity"
+          )
+          .in("session_id", sessionIds)
+          .order("occurred_at", { ascending: false })
+          .limit(500)
+      : Promise.resolve({
+          data: [] as Array<Record<string, unknown>>,
+        }),
+  ]);
+
+  // Build O(1) lookup maps to eliminate O(N^2) scans
+  const usersMap = new Map(
+    (usersRes.data ?? []).map((u) => [u.id, u])
+  );
+  const sessionsMap = new Map(
+    sessionsList.map((s) => [String(s.student_id), s])
+  );
+
+  const notificationsByStudent = new Map<
+    string,
+    typeof notificationsList
+  >();
+  for (const notif of notificationsList) {
+    const arr = notificationsByStudent.get(notif.student_id) ?? [];
+    arr.push(notif);
+    notificationsByStudent.set(notif.student_id, arr);
   }
 
-  let answersList: Array<{
-    session_id: string;
-    answer_text: string;
-    last_saved_at: string;
-  }> = [];
-  let activitiesList: Array<Record<string, unknown>> = [];
+  const answerStatsBySession = new Map<
+    string,
+    { answeredCount: number; lastSavedAt: string | null }
+  >();
+  for (const ans of answersRes.data ?? []) {
+    const stat = answerStatsBySession.get(ans.session_id) ?? {
+      answeredCount: 0,
+      lastSavedAt: null,
+    };
+    if (stripHtml(ans.answer_text).length > 0) {
+      stat.answeredCount += 1;
+    }
+    if (!stat.lastSavedAt || ans.last_saved_at > stat.lastSavedAt) {
+      stat.lastSavedAt = ans.last_saved_at;
+    }
+    answerStatsBySession.set(ans.session_id, stat);
+  }
 
-  if (sessionIds.length > 0) {
-    const [{ data: answersData }, { data: activitiesData }] = await Promise.all([
-      supabase
-        .from("answers")
-        .select("session_id, answer_text, last_saved_at")
-        .in("session_id", sessionIds),
-      supabase
-        .from("activity_logs")
-        .select("*")
-        .in("session_id", sessionIds)
-        .order("occurred_at", { ascending: false }),
-    ]);
-    answersList = answersData ?? [];
-    activitiesList = activitiesData ?? [];
+  const activitiesBySession = new Map<
+    string,
+    { total: number; highSeverity: number; items: Array<Record<string, unknown>> }
+  >();
+  for (const act of activitiesRes.data ?? []) {
+    const sid = String(act.session_id);
+    const bucket = activitiesBySession.get(sid) ?? {
+      total: 0,
+      highSeverity: 0,
+      items: [],
+    };
+    bucket.total += 1;
+    if (act.severity === "high") bucket.highSeverity += 1;
+    if (bucket.items.length < 30) {
+      bucket.items.push(act);
+    }
+    activitiesBySession.set(sid, bucket);
   }
 
   const totalQuestions = Math.max(1, questions.length);
@@ -140,14 +222,11 @@ export async function GET(request: Request) {
   let totalActivities = 0;
   let progressSum = 0;
 
-  const students = members.map((member) => {
-    const student = studentsUsers.find((u) => u.id === member.student_id);
-    const session = sessionsList.find(
-      (s) => s.student_id === member.student_id
-    );
-    const studentNotifications = notificationsList.filter(
-      (n) => n.student_id === member.student_id
-    );
+  const allStudents = members.map((member) => {
+    const student = usersMap.get(member.student_id);
+    const session = sessionsMap.get(member.student_id);
+    const studentNotifications =
+      notificationsByStudent.get(member.student_id) ?? [];
 
     if (!session) {
       notStarted += 1;
@@ -158,6 +237,8 @@ export async function GET(request: Request) {
         student_number: student?.student_number ?? "-",
         session_id: null,
         status: "not_started" as const,
+        connection_status: "offline" as const,
+        autosave_status: "not_saved" as const,
         progress: 0,
         answered_count: 0,
         total_questions: questions.length,
@@ -170,53 +251,48 @@ export async function GET(request: Request) {
         remaining_seconds: Number(targetExam.duration_minutes ?? 60) * 60,
         activity_count: 0,
         high_severity_count: 0,
-        activities: [],
+        activities: [] as Array<Record<string, unknown>>,
         notifications: studentNotifications,
       };
     }
 
     const sessionId = String(session.id);
-    const sessionAnswers = answersList.filter(
-      (a) => a.session_id === sessionId
-    );
-    const answeredCount = sessionAnswers.filter(
-      (a) => stripHtml(a.answer_text).length > 0
-    ).length;
+    const ansStat = answerStatsBySession.get(sessionId);
+    const answeredCount = ansStat?.answeredCount ?? 0;
     const progress =
       session.status === "submitted" || session.status === "time_expired"
         ? 100
         : Math.round((answeredCount / totalQuestions) * 100);
     progressSum += progress;
 
-    const activities = activitiesList.filter(
-      (l) => l.session_id === sessionId
-    );
-    const highSeverityCount = activities.filter(
-      (a) => a.severity === "high"
-    ).length;
-    totalActivities += activities.length;
+    const actBucket = activitiesBySession.get(sessionId);
+    const actCount = actBucket?.total ?? 0;
+    const highSeverityCount = actBucket?.highSeverity ?? 0;
+    const activities = actBucket?.items ?? [];
+    totalActivities += actCount;
 
-    if (activities.length > 0) {
+    if (actCount > 0) {
       needsReview += 1;
     }
 
     let computedStatus = String(session.status);
+    let connectionStatus: "online" | "inactive" | "offline" | "submitted" =
+      "online";
     if (computedStatus === "submitted" || computedStatus === "time_expired") {
       submitted += 1;
+      connectionStatus = "submitted";
     } else {
       inProgress += 1;
       const idleMs = now - new Date(String(session.last_active_at)).getTime();
       if (idleMs > 90_000 && computedStatus === "active") {
         computedStatus = "inactive";
+        connectionStatus = "inactive";
+      } else if (computedStatus === "inactive") {
+        connectionStatus = "inactive";
       }
     }
 
-    const lastSaved =
-      sessionAnswers
-        .map((a) => a.last_saved_at)
-        .sort()
-        .at(-1) ?? null;
-
+    const lastSaved = ansStat?.lastSavedAt ?? null;
     const remainingSeconds =
       computedStatus === "submitted" || computedStatus === "time_expired"
         ? 0
@@ -234,6 +310,8 @@ export async function GET(request: Request) {
       student_number: student?.student_number ?? "-",
       session_id: sessionId,
       status: computedStatus,
+      connection_status: connectionStatus,
+      autosave_status: lastSaved ? ("saved" as const) : ("not_saved" as const),
       progress,
       answered_count: answeredCount,
       total_questions: questions.length,
@@ -244,35 +322,55 @@ export async function GET(request: Request) {
       last_active_at: session.last_active_at,
       last_saved_at: lastSaved,
       remaining_seconds: remainingSeconds,
-      activity_count: activities.length,
+      activity_count: actCount,
       high_severity_count: highSeverityCount,
       activities,
       notifications: studentNotifications,
     };
   });
 
-  const recentAlerts = students
-    .flatMap((s) =>
-      s.activities.map((a) => ({
-        ...a,
-        student_name: s.full_name,
-        student_number: s.student_number,
-      }))
-    )
-    .sort(
-      (a, b) =>
-        new Date(String((b as Record<string, unknown>).occurred_at)).getTime() -
-        new Date(String((a as Record<string, unknown>).occurred_at)).getTime()
-    )
-    .slice(0, 15);
+  const studentBySessionId = new Map(
+    allStudents
+      .filter((s) => Boolean(s.session_id))
+      .map((s) => [String(s.session_id), s])
+  );
 
+  const recentAlerts = (activitiesRes.data ?? []).slice(0, 15).map((a) => {
+    const owner = studentBySessionId.get(String(a.session_id));
+    return {
+      ...a,
+      student_name: owner?.full_name ?? "Mahasiswa",
+      student_number: owner?.student_number ?? "-",
+    };
+  });
+
+  const filteredStudents = allStudents.filter((s) => {
+    if (statusFilter && s.status.toLowerCase() !== statusFilter) {
+      return false;
+    }
+    if (searchQuery) {
+      return (
+        s.full_name.toLowerCase().includes(searchQuery) ||
+        s.student_number.toLowerCase().includes(searchQuery)
+      );
+    }
+    return true;
+  });
+
+  const totalFiltered = filteredStudents.length;
+  const totalPages = Math.max(1, Math.ceil(totalFiltered / limit));
+  const safePage = Math.min(page, totalPages);
+  const startIdx = (safePage - 1) * limit;
+  const pagedStudents = filteredStudents.slice(startIdx, startIdx + limit);
+
+  recordApiMetric("/api/lecturer/monitoring", performance.now() - startedAt, true);
   return NextResponse.json({
     exams: lecturerExams.map((e) => ({
       id: String(e.id),
       title: String(e.title),
       status: String(e.status),
       course_name:
-        coursesList.find((c) => c.id === e.course_id)?.course_name ?? "",
+        courseMap.get(String(e.course_id))?.course_name ?? "",
     })),
     selectedExam: {
       id: targetExamId,
@@ -292,7 +390,13 @@ export async function GET(request: Request) {
       average_progress:
         members.length > 0 ? Math.round(progressSum / members.length) : 0,
     },
-    students,
+    students: pagedStudents,
+    pagination: {
+      page: safePage,
+      limit,
+      total: totalFiltered,
+      total_pages: totalPages,
+    },
     recent_alerts: recentAlerts,
     server_time: new Date().toISOString(),
   });

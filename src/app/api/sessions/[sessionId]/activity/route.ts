@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireRole } from "@/lib/auth";
+import { logEvent, recordApiMetric } from "@/lib/logger";
 import { isUuid } from "@/lib/supabase/server";
 import type { ActivitySeverity } from "@/types/database";
 
@@ -43,12 +44,15 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ sessionId: string }> }
 ) {
+  const startedAt = performance.now();
   const auth = await requireRole("student");
   if (!auth) {
+    recordApiMetric("/api/sessions/[sessionId]/activity", performance.now() - startedAt, false);
     return NextResponse.json({ error: "Akses khusus mahasiswa." }, { status: 403 });
   }
   const { sessionId } = await context.params;
   if (!isUuid(sessionId)) {
+    recordApiMetric("/api/sessions/[sessionId]/activity", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Sesi ujian tidak ditemukan." },
       { status: 404 }
@@ -59,11 +63,18 @@ export async function POST(
     const body = await request.json();
     const parsed = activitySchema.safeParse(body);
     if (!parsed.success) {
+      recordApiMetric("/api/sessions/[sessionId]/activity", performance.now() - startedAt, false);
       return NextResponse.json(
         { error: "Format aktivitas tidak valid." },
         { status: 400 }
       );
     }
+
+    const serializedDetails = JSON.stringify(parsed.data.activity_details);
+    const safeDetails =
+      serializedDetails.length <= 4096
+        ? parsed.data.activity_details
+        : { truncated: true };
 
     const { supabase, user } = auth;
     const { data: examSession } = await supabase
@@ -74,6 +85,7 @@ export async function POST(
       .maybeSingle();
 
     if (!examSession) {
+      recordApiMetric("/api/sessions/[sessionId]/activity", performance.now() - startedAt, false);
       return NextResponse.json(
         { error: "Sesi ujian tidak ditemukan." },
         { status: 404 }
@@ -84,6 +96,7 @@ export async function POST(
       examSession.status === "submitted" ||
       examSession.status === "time_expired"
     ) {
+      recordApiMetric("/api/sessions/[sessionId]/activity", performance.now() - startedAt, true);
       return NextResponse.json({ ok: true, ignored: true });
     }
 
@@ -102,33 +115,49 @@ export async function POST(
     const severity = computeSeverity(parsed.data.activity_type, previousLeaves);
     const nowIso = new Date().toISOString();
 
+    const ops: Array<PromiseLike<unknown>> = [];
+
     if (
       parsed.data.activity_type === "tab_switched" ||
       parsed.data.activity_type === "window_blur"
     ) {
-      await supabase
-        .from("exam_sessions")
-        .update({ status: "inactive" })
-        .eq("id", sessionId);
+      ops.push(
+        supabase
+          .from("exam_sessions")
+          .update({ status: "inactive" })
+          .eq("id", sessionId)
+      );
     } else if (parsed.data.activity_type === "tab_returned") {
-      await supabase
-        .from("exam_sessions")
-        .update({ status: "active", last_active_at: nowIso })
-        .eq("id", sessionId);
+      ops.push(
+        supabase
+          .from("exam_sessions")
+          .update({ status: "active", last_active_at: nowIso })
+          .eq("id", sessionId)
+      );
     }
 
     if (parsed.data.activity_type !== "tab_returned") {
-      await supabase.from("activity_logs").insert({
-        session_id: sessionId,
-        activity_type: parsed.data.activity_type,
-        activity_details: parsed.data.activity_details,
-        occurred_at: nowIso,
-        severity,
-      });
+      ops.push(
+        supabase.from("activity_logs").insert({
+          session_id: sessionId,
+          activity_type: parsed.data.activity_type,
+          activity_details: safeDetails,
+          occurred_at: nowIso,
+          severity,
+        })
+      );
     }
 
+    await Promise.all(ops);
+
+    recordApiMetric("/api/sessions/[sessionId]/activity", performance.now() - startedAt, true);
     return NextResponse.json({ ok: true });
-  } catch {
+  } catch (err) {
+    logEvent("error", "api_error", "Activity logging failed", {
+      session_id: sessionId,
+      error: err instanceof Error ? err.message : "unknown",
+    });
+    recordApiMetric("/api/sessions/[sessionId]/activity", performance.now() - startedAt, false);
     return NextResponse.json(
       { error: "Gagal mencatat aktivitas." },
       { status: 500 }

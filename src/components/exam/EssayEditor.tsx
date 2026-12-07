@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 import { useEditor, EditorContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -15,40 +15,52 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
+export type EditorActivityType =
+  | "copy_detected"
+  | "paste_detected"
+  | "cut_detected"
+  | "context_menu"
+  | "drag_drop";
+
 interface EssayEditorProps {
   value: string;
   onChange: (html: string) => void;
   disabled?: boolean;
   onActivity?: (
-    type:
-      | "copy_detected"
-      | "paste_detected"
-      | "cut_detected"
-      | "context_menu"
-      | "drag_drop",
+    type: EditorActivityType,
     details?: Record<string, unknown>
   ) => void;
 }
 
-export function EssayEditor({
+export const EssayEditor = memo(function EssayEditor({
   value,
   onChange,
   disabled = false,
   onActivity,
 }: EssayEditorProps) {
-  const editor = useEditor({
-    extensions: [
+  const onChangeRef = useRef(onChange);
+  const onActivityRef = useRef(onActivity);
+  onChangeRef.current = onChange;
+  onActivityRef.current = onActivity;
+
+  const extensions = useMemo(
+    () => [
       StarterKit,
       Placeholder.configure({
         placeholder:
           "Tuliskan jawaban esai Anda di sini secara terstruktur dan jelas...",
       }),
     ],
+    []
+  );
+
+  const editor = useEditor({
+    extensions,
     content: value,
     editable: !disabled,
     immediatelyRender: false,
     onUpdate: ({ editor: ed }) => {
-      onChange(ed.getHTML());
+      onChangeRef.current(ed.getHTML());
     },
   });
 
@@ -120,13 +132,21 @@ export function EssayEditor({
   return (
     <div
       className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
-      onCopy={() => onActivity?.("copy_detected", { source: "editor_copy" })}
-      onPaste={() => onActivity?.("paste_detected", { source: "editor_paste" })}
-      onCut={() => onActivity?.("cut_detected", { source: "editor_cut" })}
-      onContextMenu={() =>
-        onActivity?.("context_menu", { source: "editor_right_click" })
+      onCopy={() =>
+        onActivityRef.current?.("copy_detected", { source: "editor_copy" })
       }
-      onDrop={() => onActivity?.("drag_drop", { source: "editor_drop" })}
+      onPaste={() =>
+        onActivityRef.current?.("paste_detected", { source: "editor_paste" })
+      }
+      onCut={() =>
+        onActivityRef.current?.("cut_detected", { source: "editor_cut" })
+      }
+      onContextMenu={() =>
+        onActivityRef.current?.("context_menu", { source: "editor_right_click" })
+      }
+      onDrop={() =>
+        onActivityRef.current?.("drag_drop", { source: "editor_drop" })
+      }
     >
       <div
         role="toolbar"
@@ -158,4 +178,4 @@ export function EssayEditor({
       </div>
     </div>
   );
-}
+});

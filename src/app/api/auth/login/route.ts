@@ -5,7 +5,9 @@ import {
   ensureUserProfile,
   setSelectedCourseCookie,
 } from "@/lib/auth";
+import { logEvent, recordApiMetric } from "@/lib/logger";
 import {
+  isSyntheticStudentEmail,
   isValidNim,
   nimToStudentEmail,
   normalizeNim,
@@ -35,10 +37,12 @@ const loginSchema = z
   );
 
 export async function POST(request: Request) {
+  const startedAt = performance.now();
   try {
     const body = await request.json();
     const parsed = loginSchema.safeParse(body);
     if (!parsed.success) {
+      recordApiMetric("/api/auth/login", performance.now() - startedAt, false);
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Data login tidak valid." },
         { status: 400 }
@@ -113,17 +117,35 @@ export async function POST(request: Request) {
 
     if (error || !data.user) {
       const msg = error?.message?.toLowerCase() ?? "";
-      const errorText = msg.includes("email not confirmed")
-        ? "Email belum diverifikasi. Silakan periksa kotak masuk email Anda."
-        : !isEmailLogin || expectedRole === "student"
-          ? "NIM atau kata sandi salah. Periksa kembali akun Anda."
-          : "Email atau kata sandi salah. Periksa kembali akun Anda.";
-      return NextResponse.json({ error: errorText }, { status: 401 });
+      const isRateLimit = msg.includes("rate limit") || error?.status === 429;
+      logEvent("warn", "login_failure", "Login rejected by Supabase Auth", {
+        role: expectedRole ?? (isEmailLogin ? "lecturer" : "student"),
+        is_email: isEmailLogin,
+        status: error?.status ?? 401,
+        reason: isRateLimit ? "rate_limit" : "invalid_credentials",
+      });
+      recordApiMetric("/api/auth/login", performance.now() - startedAt, false);
+
+      const errorText = isRateLimit
+        ? "Terlalu banyak percobaan login bersamaan. Tunggu beberapa detik lalu coba lagi."
+        : msg.includes("email not confirmed")
+          ? "Email belum diverifikasi. Silakan periksa kotak masuk email Anda."
+          : !isEmailLogin || expectedRole === "student"
+            ? "NIM atau kata sandi salah. Periksa kembali akun Anda."
+            : "Email atau kata sandi salah. Periksa kembali akun Anda.";
+      return NextResponse.json(
+        { error: errorText },
+        { status: isRateLimit ? 429 : 401 }
+      );
     }
 
     const profile = await ensureUserProfile(supabase, data.user);
     if (!profile) {
       await supabase.auth.signOut();
+      logEvent("error", "login_failure", "Missing user profile after login", {
+        user_id: data.user.id,
+      });
+      recordApiMetric("/api/auth/login", performance.now() - startedAt, false);
       return NextResponse.json(
         {
           error:
@@ -133,7 +155,7 @@ export async function POST(request: Request) {
       );
     }
 
-    if (profile.role === "student") {
+    if (profile.role === "student" && !isSyntheticStudentEmail(profile.email)) {
       try {
         await supabase.rpc("claim_pending_invitations");
       } catch {
@@ -186,18 +208,20 @@ export async function POST(request: Request) {
       }
     }
 
-    await setSelectedCourseCookie(
-      profile.role === "student" ? courseId : undefined
-    );
+    await Promise.all([
+      setSelectedCourseCookie(
+        profile.role === "student" ? courseId : undefined
+      ),
+      insertAuditLog(supabase, {
+        user_id: profile.id,
+        action: "user_login",
+        entity_type: "user",
+        entity_id: profile.id,
+        metadata: { role: profile.role, courseId: courseId ?? null },
+      }),
+    ]);
 
-    await insertAuditLog(supabase, {
-      user_id: profile.id,
-      action: "user_login",
-      entity_type: "user",
-      entity_id: profile.id,
-      metadata: { role: profile.role, courseId: courseId ?? null },
-    });
-
+    recordApiMetric("/api/auth/login", performance.now() - startedAt, true);
     return NextResponse.json(
       {
         user: profile,
@@ -206,6 +230,10 @@ export async function POST(request: Request) {
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
+    logEvent("error", "api_error", "Unhandled login exception", {
+      error: err instanceof Error ? err.message : "unknown",
+    });
+    recordApiMetric("/api/auth/login", performance.now() - startedAt, false);
     const message =
       err instanceof Error && err.message.includes("Konfigurasi Supabase")
         ? err.message

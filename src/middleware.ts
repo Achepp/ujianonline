@@ -56,9 +56,21 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const { data: claimsData } = await supabase.auth.getClaims();
+  const claims = claimsData?.claims;
+  let userId = typeof claims?.sub === "string" ? claims.sub : null;
+  let metaRole = (claims?.user_metadata as Record<string, unknown> | undefined)
+    ?.role;
+
+  if (!userId) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      userId = user.id;
+      metaRole = user.user_metadata?.role;
+    }
+  }
 
   const redirectWithCookies = (target: URL) => {
     const redirectRes = NextResponse.redirect(target);
@@ -68,7 +80,7 @@ export async function middleware(request: NextRequest) {
     return redirectRes;
   };
 
-  if (!user) {
+  if (!userId) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set(
       "role",
@@ -77,15 +89,18 @@ export async function middleware(request: NextRequest) {
     return redirectWithCookies(loginUrl);
   }
 
-  const { data: profile } = await supabase
-    .from("users")
-    .select("role")
-    .eq("id", user.id)
-    .maybeSingle();
+  let role: "student" | "lecturer";
 
-  const role =
-    profile?.role ??
-    (user.user_metadata?.role === "lecturer" ? "lecturer" : "student");
+  if (metaRole === "lecturer" || metaRole === "student") {
+    role = metaRole;
+  } else {
+    const { data: profile } = await supabase
+      .from("users")
+      .select("role")
+      .eq("id", userId)
+      .maybeSingle();
+    role = profile?.role === "lecturer" ? "lecturer" : "student";
+  }
 
   if (pathname.startsWith("/lecturer") && role !== "lecturer") {
     return redirectWithCookies(new URL("/student", request.url));
