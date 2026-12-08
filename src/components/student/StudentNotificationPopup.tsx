@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BellRing, Check, Clock, UserCheck } from "lucide-react";
+import { Check, Clock, ShieldCheck } from "lucide-react";
 import { formatTimeID } from "@/lib/utils";
 
 interface IncomingNotification {
@@ -16,13 +16,139 @@ interface IncomingNotification {
   read_at: string | null;
 }
 
+function RedPushpin() {
+  return (
+    <svg
+      width="44"
+      height="44"
+      viewBox="0 0 44 44"
+      fill="none"
+      aria-hidden="true"
+      className="pointer-events-none absolute top-2 left-1/2 z-10 -translate-x-1/2 drop-shadow-[0_6px_8px_rgba(127,29,29,0.3)]"
+    >
+      <defs>
+        <radialGradient
+          id="red-pushpin-top"
+          cx="0"
+          cy="0"
+          r="1"
+          gradientUnits="userSpaceOnUse"
+          gradientTransform="translate(19 10) rotate(55) scale(16 14)"
+        >
+          <stop offset="0%" stopColor="#FCA5A5" />
+          <stop offset="42%" stopColor="#EF4444" />
+          <stop offset="100%" stopColor="#B91C1C" />
+        </radialGradient>
+        <linearGradient
+          id="red-pushpin-stem"
+          x1="16"
+          y1="16"
+          x2="28"
+          y2="28"
+          gradientUnits="userSpaceOnUse"
+        >
+          <stop offset="0%" stopColor="#DC2626" />
+          <stop offset="50%" stopColor="#F87171" />
+          <stop offset="100%" stopColor="#991B1B" />
+        </linearGradient>
+        <radialGradient
+          id="red-pushpin-base"
+          cx="0"
+          cy="0"
+          r="1"
+          gradientUnits="userSpaceOnUse"
+          gradientTransform="translate(20 25) rotate(35) scale(15 9)"
+        >
+          <stop offset="0%" stopColor="#F87171" />
+          <stop offset="55%" stopColor="#DC2626" />
+          <stop offset="100%" stopColor="#7F1D1D" />
+        </radialGradient>
+      </defs>
+
+      {/* Soft cast shadow on card */}
+      <ellipse cx="24" cy="33" rx="11.5" ry="4.5" fill="#1E293B" fillOpacity="0.18" />
+
+      {/* Needle anchor point */}
+      <path d="M22 30L20.8 34.5L23.2 30Z" fill="#64748B" />
+
+      {/* Bottom collar disc */}
+      <ellipse cx="22" cy="27.5" rx="11" ry="5.5" fill="url(#red-pushpin-base)" />
+      <ellipse
+        cx="22"
+        cy="26.5"
+        rx="10.2"
+        ry="4.8"
+        fill="#DC2626"
+        stroke="#FCA5A5"
+        strokeOpacity="0.45"
+        strokeWidth="0.7"
+      />
+
+      {/* Tapered neck */}
+      <path
+        d="M16.5 14.5C16.5 14.5 17.6 22 16.2 26.2C18.2 28.1 25.8 28.1 27.8 26.2C26.4 22 27.5 14.5 27.5 14.5H16.5Z"
+        fill="url(#red-pushpin-stem)"
+      />
+
+      {/* Top glossy head */}
+      <ellipse cx="22" cy="13.5" rx="11" ry="6" fill="#991B1B" />
+      <ellipse cx="22" cy="12" rx="11" ry="5.8" fill="url(#red-pushpin-top)" />
+      <ellipse cx="18.8" cy="10.2" rx="4.4" ry="1.8" fill="#FFFFFF" fillOpacity="0.48" />
+    </svg>
+  );
+}
+
+function WarningTriangleIcon() {
+  return (
+    <svg
+      viewBox="0 0 36 34"
+      fill="none"
+      aria-hidden="true"
+      className="h-9 w-9 shrink-0"
+    >
+      <path
+        d="M15.4 3.4C16.55 1.4 19.45 1.4 20.6 3.4L33.8 26.3C34.95 28.3 33.51 30.8 31.2 30.8H4.8C2.49 30.8 1.05 28.3 2.2 26.3L15.4 3.4Z"
+        fill="#DC141D"
+      />
+      <rect x="16.4" y="10.8" width="3.2" height="10.5" rx="1.6" fill="#FFFFFF" />
+      <circle cx="18" cy="25.2" r="1.9" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
+function WarningCircleIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      aria-hidden="true"
+      className="mt-0.5 h-6 w-6 shrink-0"
+    >
+      <circle cx="12" cy="12" r="11" fill="#DC141D" />
+      <rect x="10.8" y="6.3" width="2.4" height="7.4" rx="1.2" fill="#FFFFFF" />
+      <circle cx="12" cy="16.5" r="1.4" fill="#FFFFFF" />
+    </svg>
+  );
+}
+
 export function StudentNotificationPopup() {
   const [queue, setQueue] = useState<IncomingNotification[]>([]);
   const [acknowledging, setAcknowledging] = useState(false);
   const dismissedIdsRef = useRef<Set<string>>(new Set());
+  const sequenceMapRef = useRef<Map<string, number>>(new Map());
+  const nextSeqRef = useRef(1);
+  const ackButtonRef = useRef<HTMLButtonElement | null>(null);
 
   const mergeNotifications = useCallback((incoming: IncomingNotification[]) => {
     if (!incoming.length) return;
+    for (const item of incoming) {
+      if (dismissedIdsRef.current.has(item.id) || item.read_at) continue;
+      if (!sequenceMapRef.current.has(item.id)) {
+        sequenceMapRef.current.set(item.id, nextSeqRef.current);
+        nextSeqRef.current += 1;
+      }
+    }
+
     setQueue((prev) => {
       const map = new Map(prev.map((item) => [item.id, item]));
       for (const item of incoming) {
@@ -80,8 +206,47 @@ export function StudentNotificationPopup() {
 
   const current = queue[0] ?? null;
 
+  useEffect(() => {
+    if (!current?.id) return;
+    ackButtonRef.current?.focus({ preventScroll: true });
+  }, [current?.id]);
+
+  useEffect(() => {
+    if (!current?.id || acknowledging) return;
+    const triggerVibrate = () => {
+      try {
+        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          navigator.vibrate?.([140, 80, 140]);
+        }
+      } catch {
+        // Ignore unsupported vibration API
+      }
+    };
+
+    triggerVibrate();
+    const vibrateInterval = window.setInterval(triggerVibrate, 1000);
+
+    return () => {
+      window.clearInterval(vibrateInterval);
+      try {
+        if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+          navigator.vibrate?.(0);
+        }
+      } catch {
+        // Ignore unsupported vibration API
+      }
+    };
+  }, [current?.id, acknowledging]);
+
   const handleAcknowledge = async () => {
     if (!current || acknowledging) return;
+    try {
+      if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+        navigator.vibrate?.(0);
+      }
+    } catch {
+      // Ignore unsupported vibration API
+    }
     setAcknowledging(true);
     dismissedIdsRef.current.add(current.id);
 
@@ -101,80 +266,115 @@ export function StudentNotificationPopup() {
 
   if (!current) return null;
 
+  const currentSeq = sequenceMapRef.current.get(current.id) ?? 1;
+  const formattedIndex = String(currentSeq).padStart(2, "0");
+
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-[3px]"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[3px]"
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="student-notif-title"
       aria-describedby="student-notif-message"
     >
-      <div className="w-full max-w-md overflow-hidden rounded-3xl border border-[#DCE2FF] bg-white shadow-[0_28px_70px_-18px_rgba(29,42,135,0.45)]">
-        {/* Top Accent Header */}
-        <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-[#5B6AF5] to-[#6675F7] px-6 py-4 text-white">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white/20">
-              <BellRing className="h-5 w-5 text-white" />
-            </span>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-white/80">
-                Notifikasi Real-Time
-              </p>
-              <h2 id="student-notif-title" className="text-base font-extrabold">
-                Pesan dari Dosen Pengawas
-              </h2>
+      <div
+        key={current.id}
+        className={`${
+          acknowledging ? "animate-notif-settled" : "animate-notif-shake"
+        } relative w-full max-w-[420px] rounded-[28px] bg-white px-5 pt-11 pb-5 shadow-[0_24px_60px_-15px_rgba(30,41,59,0.28),0_4px_16px_-4px_rgba(30,41,59,0.08)] sm:px-6 sm:pt-12 sm:pb-6`}
+      >
+        <RedPushpin />
+
+        {/* Inner Rose-White Warning Note Panel */}
+        <div className="rounded-[22px] border border-[#EA9A9E] bg-gradient-to-b from-[#FFF3F3] via-[#FFF9F9] to-white p-5 sm:p-6">
+          {/* Top Row: Handwritten Real-Time Label + Timestamp Pill */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span
+                aria-hidden="true"
+                className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#DC141D]"
+              />
+              <span className="font-handwritten text-[22px] leading-none font-bold text-[#B91C1C]">
+                {formattedIndex} · Real-Time
+              </span>
+              {queue.length > 1 && (
+                <span className="rounded-full bg-[#FDE2E2] px-2 py-0.5 text-[11px] font-bold text-[#991B1B] tabular-nums">
+                  1/{queue.length}
+                </span>
+              )}
             </div>
+
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#F5D0D2] bg-white px-3 py-1.5 text-xs font-semibold tracking-wide text-[#1E293B] tabular-nums shadow-[0_2px_6px_rgba(153,27,27,0.06)]">
+              <Clock className="h-3.5 w-3.5 text-[#334155]" aria-hidden="true" />
+              <span>{formatTimeID(current.created_at)}</span>
+            </span>
           </div>
 
-          {queue.length > 1 && (
-            <span className="shrink-0 rounded-full bg-white/20 px-2.5 py-1 text-xs font-bold">
-              1 / {queue.length}
-            </span>
-          )}
-        </div>
+          {/* Warning Title Row */}
+          <div className="mt-3.5 flex items-center gap-3">
+            <WarningTriangleIcon />
+            <h2
+              id="student-notif-title"
+              className="text-[20px] leading-tight font-extrabold tracking-tight text-[#111827] sm:text-[22px]"
+            >
+              Teguran dari Dosen Pengawas
+            </h2>
+          </div>
 
-        {/* Body */}
-        <div className="p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#52607A]">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-[#1E293B]">
-              <UserCheck className="h-3.5 w-3.5 text-[#6675F7]" />
-              {current.sender_name}
+          {/* Sender & Exam Info */}
+          <div className="mt-3.5 flex items-center gap-2.5">
+            <span
+              aria-hidden="true"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#FDE2E2] text-[#B91C1C]"
+            >
+              <ShieldCheck className="h-4 w-4" />
             </span>
-            <span className="inline-flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5 text-[#7A87A1]" />
-              {formatTimeID(current.created_at)}
+            <span className="text-sm font-semibold text-[#1E293B]">
+              {current.sender_name}
             </span>
           </div>
 
           {current.exam_title && (
-            <p className="mt-1 text-xs font-medium text-[#64748B]">
-              Ujian: {current.exam_title}
-            </p>
+            <div className="mt-2.5 pl-9">
+              <span className="inline-flex max-w-full items-center rounded-full bg-[#FBD5D5] px-3 py-1 text-xs font-bold text-[#991B1B]">
+                Ujian: {current.exam_title}
+              </span>
+            </div>
           )}
 
+          <div className="my-4 h-px w-full bg-[#F3C6C9]" aria-hidden="true" />
+
+          {/* Warning Message Box */}
           <div
             id="student-notif-message"
-            className="mt-4 rounded-2xl border border-[#E6EBFA] bg-[#F7F9FF] p-4 text-sm leading-relaxed font-medium whitespace-pre-wrap text-[#1E293B]"
+            className="course-scroll max-h-[38vh] overflow-y-auto rounded-[16px] border border-[#EDA9AC] bg-[#FDECEC] px-4 py-4"
           >
-            {current.message}
+            <div className="flex items-start gap-3">
+              <WarningCircleIcon />
+              <p className="text-[15px] leading-relaxed font-bold whitespace-pre-wrap text-[#7F1D1D]">
+                {current.message}
+              </p>
+            </div>
           </div>
-
-          <button
-            type="button"
-            disabled={acknowledging}
-            onClick={handleAcknowledge}
-            className="mt-5 flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#6675F7] px-5 text-sm font-bold text-white shadow-[0_12px_24px_-10px_rgba(102,117,247,0.8)] transition-colors hover:bg-[#5363EA] disabled:opacity-60"
-          >
-            <Check className="h-4 w-4" />
-            <span>
-              {acknowledging
-                ? "Menutup..."
-                : queue.length > 1
-                  ? "Mengerti & Lihat Pesan Berikutnya"
-                  : "Mengerti & Tutup"}
-            </span>
-          </button>
         </div>
+
+        {/* Acknowledge CTA Button */}
+        <button
+          ref={ackButtonRef}
+          type="button"
+          disabled={acknowledging}
+          onClick={handleAcknowledge}
+          className="mt-4 flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-[16px] bg-gradient-to-b from-[#DC141D] to-[#C80F18] px-5 text-sm font-bold text-white shadow-[0_10px_24px_-8px_rgba(200,15,24,0.58)] transition-colors hover:from-[#C8121B] hover:to-[#AE0B13] active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B91C1C] disabled:opacity-60 sm:text-[15px]"
+        >
+          <Check className="h-4 w-4" aria-hidden="true" />
+          <span>
+            {acknowledging
+              ? "Menutup..."
+              : queue.length > 1
+                ? "Mengerti & Pesan Berikutnya"
+                : "Mengerti & Tutup"}
+          </span>
+        </button>
       </div>
     </div>
   );

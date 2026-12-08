@@ -96,3 +96,62 @@ body {
     display: none !important;
   }
 }
+
+.font-handwritten {
+  font-family: "Caveat", "Segoe Script", cursive;
+}
+
+@keyframes notif-popup-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translate3d(0, 14px, 0) rotate(-1.2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0) rotate(-1.2deg);
+  }
+}
+
+@keyframes notif-popup-shake-loop {
+  0%,
+  75%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-1.2deg);
+  }
+  12% {
+    transform: translate3d(-6px, 0, 0) rotate(-2.4deg);
+  }
+  24% {
+    transform: translate3d(6px, 0, 0) rotate(0.2deg);
+  }
+  36% {
+    transform: translate3d(-5px, 0, 0) rotate(-2.2deg);
+  }
+  48% {
+    transform: translate3d(5px, 0, 0) rotate(0deg);
+  }
+  60% {
+    transform: translate3d(-3px, 0, 0) rotate(-1.7deg);
+  }
+}
+
+.animate-notif-shake {
+  transform: rotate(-1.2deg);
+  animation:
+    notif-popup-enter 220ms ease-out both,
+    notif-popup-shake-loop 900ms ease-in-out 220ms infinite;
+  will-change: transform, opacity;
+}
+
+.animate-notif-settled {
+  transform: rotate(-1.2deg);
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-notif-shake,
+  .animate-notif-settled {
+    transform: rotate(0deg);
+    animation: none;
+  }
+}
