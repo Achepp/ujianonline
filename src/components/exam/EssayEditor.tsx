@@ -23,6 +23,7 @@ export type EditorActivityType =
   | "drag_drop";
 
 interface EssayEditorProps {
+  questionId: string;
   value: string;
   onChange: (html: string) => void;
   disabled?: boolean;
@@ -33,6 +34,7 @@ interface EssayEditorProps {
 }
 
 export const EssayEditor = memo(function EssayEditor({
+  questionId,
   value,
   onChange,
   disabled = false,
@@ -42,6 +44,10 @@ export const EssayEditor = memo(function EssayEditor({
   const onActivityRef = useRef(onActivity);
   onChangeRef.current = onChange;
   onActivityRef.current = onActivity;
+
+  const activeQuestionIdRef = useRef(questionId);
+  const isSwitchingRef = useRef(false);
+  const cursorMapRef = useRef<Record<string, { from: number; to: number }>>({});
 
   const extensions = useMemo(
     () => [
@@ -60,16 +66,57 @@ export const EssayEditor = memo(function EssayEditor({
     editable: !disabled,
     immediatelyRender: false,
     onUpdate: ({ editor: ed }) => {
+      if (isSwitchingRef.current) return;
       onChangeRef.current(ed.getHTML());
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
+      if (isSwitchingRef.current || !activeQuestionIdRef.current) return;
+      cursorMapRef.current[activeQuestionIdRef.current] = {
+        from: ed.state.selection.from,
+        to: ed.state.selection.to,
+      };
     },
   });
 
   useEffect(() => {
     if (!editor) return;
-    if (editor.getHTML() !== value) {
+
+    if (activeQuestionIdRef.current !== questionId) {
+      cursorMapRef.current[activeQuestionIdRef.current] = {
+        from: editor.state.selection.from,
+        to: editor.state.selection.to,
+      };
+      activeQuestionIdRef.current = questionId;
+      isSwitchingRef.current = true;
       editor.commands.setContent(value || "", false);
+
+      try {
+        const saved = cursorMapRef.current[questionId];
+        const maxPos = Math.max(1, editor.state.doc.content.size);
+        if (saved) {
+          const from = Math.max(1, Math.min(saved.from, maxPos));
+          const to = Math.max(1, Math.min(saved.to, maxPos));
+          editor.commands.setTextSelection({ from, to });
+        } else if (editor.state.doc.textContent.length > 0) {
+          const endPos = Math.max(1, editor.state.doc.content.size - 1);
+          editor.commands.setTextSelection(endPos);
+        }
+      } catch {
+        // Abaikan jika posisi kursor di luar rentang dokumen baru
+      }
+
+      isSwitchingRef.current = false;
+      return;
     }
-  }, [editor, value]);
+
+    const currentHtml = editor.getHTML();
+    const normalizedIncoming = value || "<p></p>";
+    if (currentHtml !== value && currentHtml !== normalizedIncoming) {
+      isSwitchingRef.current = true;
+      editor.commands.setContent(value || "", false);
+      isSwitchingRef.current = false;
+    }
+  }, [editor, questionId, value]);
 
   useEffect(() => {
     if (!editor) return;

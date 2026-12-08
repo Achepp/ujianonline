@@ -11,13 +11,15 @@ import {
   Clock,
   Cloud,
   CloudOff,
+  Flag,
+  ListChecks,
   Maximize2,
   Send,
   ShieldAlert,
 } from "lucide-react";
 import type { EditorActivityType } from "@/components/exam/EssayEditor";
+import { QuestionNavigator } from "@/components/exam/QuestionNavigator";
 import { Modal } from "@/components/ui/Modal";
-import { StatusBadge } from "@/components/ui/StatusBadge";
 import { formatDurationSeconds, formatTimeID, stripHtml } from "@/lib/utils";
 
 const EssayEditor = dynamic(
@@ -76,6 +78,8 @@ interface WorkspacePayload {
 interface LocalDraftStore {
   answers: Record<string, string>;
   updatedAt: Record<string, number>;
+  flaggedIds?: string[];
+  activeQuestionOrder?: number;
 }
 
 const AUTOSAVE_DEBOUNCE_MS = 3500;
@@ -135,64 +139,6 @@ const ExamTimerBadge = memo(function ExamTimerBadge({
   );
 });
 
-const QuestionNavigator = memo(function QuestionNavigator({
-  questions,
-  answeredSet,
-  answeredCount,
-  activeIndex,
-  onSelect,
-}: {
-  questions: WorkspacePayload["questions"];
-  answeredSet: Set<string>;
-  answeredCount: number;
-  activeIndex: number;
-  onSelect: (index: number) => void;
-}) {
-  return (
-    <aside className="lg:col-span-3">
-      <div className="rounded-2xl bg-white p-5 shadow-xs">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold text-[#1E293B]">Daftar Soal</h2>
-          <StatusBadge tone="indigo">
-            {answeredCount}/{questions.length} terisi
-          </StatusBadge>
-        </div>
-
-        <div className="mt-4 grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-3">
-          {questions.map((q, idx) => {
-            const filled = answeredSet.has(q.id);
-            const isCurrent = idx === activeIndex;
-            return (
-              <button
-                key={q.id}
-                type="button"
-                onClick={() => onSelect(idx)}
-                className={`flex h-11 cursor-pointer items-center justify-center rounded-xl text-sm font-bold transition-colors ${
-                  isCurrent
-                    ? "bg-[#6675F7] text-white shadow-sm"
-                    : filled
-                      ? "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200"
-                      : "bg-[#F4F6FC] text-[#52607A] hover:bg-[#EEF0FF]"
-                }`}
-              >
-                {q.question_order}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-5 border-t border-slate-100 pt-4 text-xs text-[#52607A]">
-          <p className="font-semibold text-[#1E293B]">Pengawasan Aktif</p>
-          <p className="mt-1 leading-relaxed">
-            Copy-paste, perpindahan tab, dan status layar penuh dicatat
-            otomatis selama sesi berlangsung.
-          </p>
-        </div>
-      </div>
-    </aside>
-  );
-});
-
 export default function ExamWorkspacePage() {
   const params = useParams<{ examId: string }>();
   const router = useRouter();
@@ -203,6 +149,7 @@ export default function ExamWorkspacePage() {
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [answersMap, setAnswersMap] = useState<Record<string, string>>({});
+  const [flaggedIds, setFlaggedIds] = useState<string[]>([]);
   const [timerState, setTimerState] = useState({ seconds: 0, version: 0 });
   const [saveState, setSaveState] = useState<
     "idle" | "saving" | "saved" | "error" | "offline"
@@ -219,6 +166,8 @@ export default function ExamWorkspacePage() {
   const hiddenAtRef = useRef<number | null>(null);
   const answersMapRef = useRef<Record<string, string>>({});
   answersMapRef.current = answersMap;
+  const flaggedIdsRef = useRef<string[]>([]);
+  flaggedIdsRef.current = flaggedIds;
   const answerUpdatedAtRef = useRef<Record<string, number>>({});
   const activeIndexRef = useRef(0);
   activeIndexRef.current = activeIndex;
@@ -241,6 +190,8 @@ export default function ExamWorkspacePage() {
           const payload: LocalDraftStore = {
             answers: nextMap,
             updatedAt: answerUpdatedAtRef.current,
+            flaggedIds: flaggedIdsRef.current,
+            activeQuestionOrder: activeIndexRef.current + 1,
           };
           localStorage.setItem(storageKey, JSON.stringify(payload));
         } catch {
@@ -340,6 +291,10 @@ export default function ExamWorkspacePage() {
           }
         }
 
+        let restoredFlaggedIds: string[] = [];
+        let restoredOrder: number | null = null;
+        const validQuestionIds = new Set(data.questions.map((q) => q.id));
+
         try {
           const localRaw = localStorage.getItem(storageKey);
           if (localRaw) {
@@ -347,13 +302,45 @@ export default function ExamWorkspacePage() {
               | LocalDraftStore
               | Record<string, string>;
             const localAnswers =
-              "answers" in parsed && parsed.answers && typeof parsed.answers === "object"
+              parsed &&
+              typeof parsed === "object" &&
+              "answers" in parsed &&
+              parsed.answers &&
+              typeof parsed.answers === "object"
                 ? (parsed as LocalDraftStore).answers
                 : (parsed as Record<string, string>);
             const localTimestamps =
-              "updatedAt" in parsed && parsed.updatedAt && typeof parsed.updatedAt === "object"
+              parsed &&
+              typeof parsed === "object" &&
+              "updatedAt" in parsed &&
+              parsed.updatedAt &&
+              typeof parsed.updatedAt === "object"
                 ? (parsed as LocalDraftStore).updatedAt
                 : {};
+
+            if (
+              parsed &&
+              typeof parsed === "object" &&
+              "flaggedIds" in parsed &&
+              Array.isArray(parsed.flaggedIds)
+            ) {
+              restoredFlaggedIds = parsed.flaggedIds.filter(
+                (id): id is string =>
+                  typeof id === "string" && validQuestionIds.has(id)
+              );
+            }
+
+            if (
+              parsed &&
+              typeof parsed === "object" &&
+              "activeQuestionOrder" in parsed &&
+              typeof parsed.activeQuestionOrder === "number" &&
+              Number.isInteger(parsed.activeQuestionOrder) &&
+              parsed.activeQuestionOrder >= 1 &&
+              parsed.activeQuestionOrder <= data.questions.length
+            ) {
+              restoredOrder = parsed.activeQuestionOrder;
+            }
 
             for (const [qId, html] of Object.entries(localAnswers)) {
               if (typeof html !== "string") continue;
@@ -372,15 +359,17 @@ export default function ExamWorkspacePage() {
 
         setWorkspace(data);
         setAnswersMap(map);
+        setFlaggedIds(restoredFlaggedIds);
+        flaggedIdsRef.current = restoredFlaggedIds;
         setTimerState({ seconds: data.remaining_seconds, version: 1 });
         remainingSecondsRef.current = data.remaining_seconds;
-        const startIdx = Math.max(
-          0,
-          Math.min(
-            data.questions.length - 1,
-            (data.session.current_question_order || 1) - 1
-          )
-        );
+        const targetOrder =
+          restoredOrder ?? (data.session.current_question_order || 1);
+        const startIdx =
+          data.questions.length === 0
+            ? 0
+            : Math.max(0, Math.min(data.questions.length - 1, targetOrder - 1));
+        activeIndexRef.current = startIdx;
         setActiveIndex(startIdx);
       } catch {
         setError("Gagal terhubung ke server ujian. Periksa koneksi internet Anda.");
@@ -735,6 +724,121 @@ export default function ExamWorkspacePage() {
       }
     };
 
+    const getElementFromTarget = (target: EventTarget | null): Element | null => {
+      if (target instanceof Element) return target;
+      if (target instanceof Node) return target.parentElement;
+      return null;
+    };
+
+    const isInsideEditor = (target: EventTarget | null): boolean =>
+      Boolean(getElementFromTarget(target)?.closest(".tiptap-editor"));
+
+    const isInsideProtectedQuestion = (target: EventTarget | null): boolean =>
+      Boolean(
+        getElementFromTarget(target)?.closest("[data-protected-question='true']")
+      );
+
+    const selectionTouchesProtectedQuestion = (): boolean => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed) return false;
+      const protectedEl = document.querySelector(
+        "[data-protected-question='true']"
+      );
+      if (!protectedEl) return false;
+      for (let i = 0; i < sel.rangeCount; i += 1) {
+        if (sel.getRangeAt(i).intersectsNode(protectedEl)) {
+          return true;
+        }
+      }
+      return false;
+    };
+
+    const blockQuestionCopy = (
+      activityType: "copy_detected" | "cut_detected",
+      source: string
+    ) => {
+      const activeQuestionId =
+        workspace.questions[activeIndexRef.current]?.id ?? null;
+      if (cfg.detectCopyPaste) {
+        void logActivity(sessionId, activityType, {
+          source,
+          question_id: activeQuestionId,
+        });
+      }
+      showNotice("Teks soal tidak dapat disalin selama ujian berlangsung.");
+    };
+
+    const onSelectStart = (e: Event) => {
+      if (isInsideProtectedQuestion(e.target)) {
+        e.preventDefault();
+      }
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      if (!isInsideProtectedQuestion(e.target)) return;
+      e.preventDefault();
+      if (cfg.detectCopyPaste) {
+        const activeQuestionId =
+          workspace.questions[activeIndexRef.current]?.id ?? null;
+        void logActivity(sessionId, "context_menu", {
+          source: "question_right_click_blocked",
+          question_id: activeQuestionId,
+        });
+      }
+    };
+
+    const onCopy = (e: ClipboardEvent) => {
+      if (!isInsideEditor(e.target) || selectionTouchesProtectedQuestion()) {
+        e.preventDefault();
+        e.clipboardData?.setData("text/plain", "");
+        blockQuestionCopy("copy_detected", "question_copy_blocked");
+      }
+    };
+
+    const onCut = (e: ClipboardEvent) => {
+      if (!isInsideEditor(e.target) || selectionTouchesProtectedQuestion()) {
+        e.preventDefault();
+        blockQuestionCopy("cut_detected", "question_cut_blocked");
+      }
+    };
+
+    const onDragStart = (e: DragEvent) => {
+      if (isInsideProtectedQuestion(e.target)) {
+        e.preventDefault();
+      }
+    };
+
+    const onProtectedKeyDown = (e: KeyboardEvent) => {
+      blockEscapeAndF11(e);
+      const mod = e.ctrlKey || e.metaKey;
+      if (!mod) return;
+      const key = e.key.toLowerCase();
+
+      if (key === "a" && !isInsideEditor(e.target)) {
+        e.preventDefault();
+        return;
+      }
+
+      if (
+        (key === "c" || key === "x") &&
+        (!isInsideEditor(e.target) || selectionTouchesProtectedQuestion())
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        blockQuestionCopy(
+          key === "c" ? "copy_detected" : "cut_detected",
+          "question_shortcut_blocked"
+        );
+        return;
+      }
+
+      if (key === "p" || key === "s" || key === "u") {
+        e.preventDefault();
+        e.stopPropagation();
+        showNotice("Tindakan ini dinonaktifkan selama ujian berlangsung.");
+      }
+    };
+
     const initialFullscreen = Boolean(document.fullscreenElement);
     setIsFullscreen(initialFullscreen);
     if (initialFullscreen) {
@@ -747,7 +851,12 @@ export default function ExamWorkspacePage() {
     window.addEventListener("blur", onBlur);
     window.addEventListener("focus", onFocus);
     document.addEventListener("fullscreenchange", onFullscreenChange);
-    window.addEventListener("keydown", blockEscapeAndF11, true);
+    document.addEventListener("selectstart", onSelectStart, true);
+    document.addEventListener("contextmenu", onContextMenu, true);
+    document.addEventListener("copy", onCopy, true);
+    document.addEventListener("cut", onCut, true);
+    document.addEventListener("dragstart", onDragStart, true);
+    window.addEventListener("keydown", onProtectedKeyDown, true);
     window.addEventListener("keyup", blockEscapeAndF11, true);
 
     const heartbeatInterval = window.setInterval(() => {
@@ -767,7 +876,12 @@ export default function ExamWorkspacePage() {
       window.removeEventListener("blur", onBlur);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("fullscreenchange", onFullscreenChange);
-      window.removeEventListener("keydown", blockEscapeAndF11, true);
+      document.removeEventListener("selectstart", onSelectStart, true);
+      document.removeEventListener("contextmenu", onContextMenu, true);
+      document.removeEventListener("copy", onCopy, true);
+      document.removeEventListener("cut", onCut, true);
+      document.removeEventListener("dragstart", onDragStart, true);
+      window.removeEventListener("keydown", onProtectedKeyDown, true);
       window.removeEventListener("keyup", blockEscapeAndF11, true);
       unlockKeyboard();
     };
@@ -806,17 +920,41 @@ export default function ExamWorkspacePage() {
 
   const handleSelectQuestion = useCallback(
     (nextIndex: number) => {
-      if (nextIndex === activeIndexRef.current) return;
+      if (
+        !workspace ||
+        nextIndex < 0 ||
+        nextIndex >= workspace.questions.length ||
+        nextIndex === activeIndexRef.current
+      ) {
+        return;
+      }
       if (debounceTimerRef.current) {
         window.clearTimeout(debounceTimerRef.current);
         debounceTimerRef.current = null;
       }
+      activeIndexRef.current = nextIndex;
       setActiveIndex(nextIndex);
+      persistLocalDraft(answersMapRef.current, true);
       if (dirtyRef.current.size > 0) {
         void flushSave();
       }
     },
-    [flushSave]
+    [workspace, flushSave, persistLocalDraft]
+  );
+
+  const handleToggleFlag = useCallback(
+    (questionId: string) => {
+      setFlaggedIds((prev) => {
+        const exists = prev.includes(questionId);
+        const next = exists
+          ? prev.filter((id) => id !== questionId)
+          : [...prev, questionId];
+        flaggedIdsRef.current = next;
+        persistLocalDraft(answersMapRef.current, true);
+        return next;
+      });
+    },
+    [persistLocalDraft]
   );
 
   const handleEditorActivity = useCallback(
@@ -836,24 +974,32 @@ export default function ExamWorkspacePage() {
     void handleSubmitExam("time_expired");
   }, [handleSubmitExam]);
 
-  const { answeredSet, answeredCount, unansweredQuestions } = useMemo(() => {
-    const set = new Set<string>();
-    const unanswered: WorkspacePayload["questions"] = [];
-    if (workspace) {
-      for (const q of workspace.questions) {
-        if (stripHtml(answersMap[q.id] ?? "").length > 0) {
-          set.add(q.id);
-        } else {
-          unanswered.push(q);
+  const flaggedSet = useMemo(() => new Set(flaggedIds), [flaggedIds]);
+
+  const { answeredSet, answeredCount, unansweredQuestions, flaggedQuestions } =
+    useMemo(() => {
+      const set = new Set<string>();
+      const unanswered: WorkspacePayload["questions"] = [];
+      const flagged: WorkspacePayload["questions"] = [];
+      if (workspace) {
+        for (const q of workspace.questions) {
+          if (stripHtml(answersMap[q.id] ?? "").length > 0) {
+            set.add(q.id);
+          } else {
+            unanswered.push(q);
+          }
+          if (flaggedSet.has(q.id)) {
+            flagged.push(q);
+          }
         }
       }
-    }
-    return {
-      answeredSet: set,
-      answeredCount: set.size,
-      unansweredQuestions: unanswered,
-    };
-  }, [workspace, answersMap]);
+      return {
+        answeredSet: set,
+        answeredCount: set.size,
+        unansweredQuestions: unanswered,
+        flaggedQuestions: flagged,
+      };
+    }, [workspace, answersMap, flaggedSet]);
 
   if (loading) {
     return (
@@ -889,12 +1035,21 @@ export default function ExamWorkspacePage() {
   }
 
   const currentQuestion = workspace.questions[activeIndex];
+  const totalQuestions = workspace.questions.length;
+  const progressPercent =
+    totalQuestions > 0 ? Math.round((answeredCount / totalQuestions) * 100) : 0;
+  const isCurrentAnswered = currentQuestion
+    ? answeredSet.has(currentQuestion.id)
+    : false;
+  const isCurrentFlagged = currentQuestion
+    ? flaggedSet.has(currentQuestion.id)
+    : false;
 
   return (
     <div className="min-h-screen bg-[#F5F7FC]">
       {/* Clean Distraction-Free Sticky Exam Header (No Three.js) */}
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3 backdrop-blur-xs sm:px-6">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-[#5363EA]">
               {workspace.course.course_code} · {workspace.course.course_name}
@@ -971,7 +1126,7 @@ export default function ExamWorkspacePage() {
 
       {/* Activity Notice Banner */}
       {notice && (
-        <div className="mx-auto mt-4 max-w-6xl px-4 sm:px-6">
+        <div className="mx-auto mt-4 max-w-7xl px-4 sm:px-6">
           <div className="flex items-center gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 sm:text-sm">
             <ShieldAlert className="h-4 w-4 shrink-0 text-amber-700" />
             <span>{notice}</span>
@@ -979,83 +1134,185 @@ export default function ExamWorkspacePage() {
         </div>
       )}
 
-      {/* Main Workspace Grid */}
-      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
+      {/* Main Workspace Grid: Question & Editor on Left, Navigator on Right */}
+      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 sm:px-6 lg:grid-cols-12">
+        {/* Active Question & Essay Editor */}
+        <section className="min-w-0 space-y-5 lg:col-span-8">
+          {/* Compact Mobile/Tablet Progress Strip */}
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-xs lg:hidden">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[#1E293B]">
+                <span>
+                  Terjawab {answeredCount}/{totalQuestions}
+                </span>
+                <span className="tabular-nums text-[#52607A]">
+                  {progressPercent}%
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-label="Progress pengerjaan soal"
+                aria-valuenow={answeredCount}
+                aria-valuemin={0}
+                aria-valuemax={totalQuestions}
+                className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-[#E2E8F0]"
+              >
+                <div
+                  className="h-full rounded-full bg-[#15803D] transition-[width] duration-300 ease-out"
+                  style={{ width: `${progressPercent}%` }}
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById("question-navigator")
+                  ?.scrollIntoView({ behavior: "smooth" })
+              }
+              className="inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-[#64748B]/40 bg-[#F8FAFC] px-3.5 text-xs font-bold text-[#1E293B] hover:bg-[#EEF0FF]"
+            >
+              <ListChecks className="h-4 w-4 text-[#5363EA]" />
+              <span>Daftar Soal</span>
+            </button>
+          </div>
+
+          {totalQuestions === 0 ? (
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-8 text-center shadow-xs">
+              <p className="text-base font-bold text-[#1E293B]">
+                Belum Ada Soal Tersedia
+              </p>
+              <p className="mt-1.5 text-sm text-[#52607A]">
+                Dosen belum menambahkan daftar soal untuk ujian ini. Silakan
+                hubungi pengawas atau dosen pengampu.
+              </p>
+            </div>
+          ) : (
+            currentQuestion && (
+              <>
+                <div
+                  data-protected-question="true"
+                  onCopy={(e) => {
+                    e.preventDefault();
+                    e.clipboardData?.setData("text/plain", "");
+                  }}
+                  onCut={(e) => e.preventDefault()}
+                  onContextMenu={(e) => e.preventDefault()}
+                  onDragStart={(e) => e.preventDefault()}
+                  className="exam-question-protected select-none rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-bold uppercase tracking-wide text-[#5363EA]">
+                        Soal Nomor {currentQuestion.question_order} dari{" "}
+                        {totalQuestions}
+                      </span>
+                      <span
+                        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                          isCurrentAnswered
+                            ? "bg-[#ECFDF5] text-[#065F46]"
+                            : "bg-[#F1F5F9] text-[#334155]"
+                        }`}
+                      >
+                        {isCurrentAnswered ? "Sudah Dijawab" : "Belum Dijawab"}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="text-xs font-semibold text-[#52607A]">
+                        Bobot {currentQuestion.weight}%
+                      </span>
+                      <button
+                        type="button"
+                        aria-pressed={isCurrentFlagged}
+                        onClick={() => handleToggleFlag(currentQuestion.id)}
+                        className={`inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 text-xs font-bold transition-colors ${
+                          isCurrentFlagged
+                            ? "border-[#C2410C] bg-[#FFEDD5] text-[#7C2D12] hover:bg-[#FED7AA]"
+                            : "border-[#64748B]/45 bg-white text-[#334155] hover:bg-[#F8FAFC]"
+                        }`}
+                      >
+                        <Flag
+                          className={`h-3.5 w-3.5 ${
+                            isCurrentFlagged ? "fill-current" : ""
+                          }`}
+                        />
+                        <span>
+                          {isCurrentFlagged
+                            ? "Ditandai untuk Ditinjau"
+                            : "Tandai untuk Ditinjau"}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                  <p
+                    draggable={false}
+                    className="mt-3 select-none text-base font-semibold leading-relaxed text-[#1E293B] sm:text-lg"
+                  >
+                    {currentQuestion.question_text}
+                  </p>
+                </div>
+
+                <EssayEditor
+                  questionId={currentQuestion.id}
+                  value={answersMap[currentQuestion.id] ?? ""}
+                  onChange={(html) =>
+                    handleAnswerChange(currentQuestion.id, html)
+                  }
+                  disabled={submitting}
+                  onActivity={handleEditorActivity}
+                />
+
+                {/* Question Navigation Controls */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    disabled={activeIndex === 0}
+                    onClick={() =>
+                      handleSelectQuestion(Math.max(0, activeIndex - 1))
+                    }
+                    className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-5 text-sm font-semibold text-[#1E293B] hover:bg-[#F3F5FD] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    <span>Soal Sebelumnya</span>
+                  </button>
+
+                  {activeIndex < totalQuestions - 1 ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSelectQuestion(
+                          Math.min(totalQuestions - 1, activeIndex + 1)
+                        )
+                      }
+                      className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[#6675F7] px-5 text-sm font-semibold text-white hover:bg-[#5363EA]"
+                    >
+                      <span>Soal Berikutnya</span>
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleOpenConfirmModal}
+                      className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-emerald-600 px-6 text-sm font-bold text-white hover:bg-emerald-700"
+                    >
+                      <Send className="h-4 w-4" />
+                      <span>Selesai & Kumpulkan Ujian</span>
+                    </button>
+                  )}
+                </div>
+              </>
+            )
+          )}
+        </section>
+
         <QuestionNavigator
           questions={workspace.questions}
           answeredSet={answeredSet}
-          answeredCount={answeredCount}
+          flaggedSet={flaggedSet}
           activeIndex={activeIndex}
           onSelect={handleSelectQuestion}
         />
-
-        {/* Active Question & Essay Editor */}
-        <section className="space-y-5 lg:col-span-9">
-          {currentQuestion && (
-            <>
-              <div className="rounded-2xl bg-white p-6 shadow-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold uppercase tracking-wide text-[#5363EA]">
-                    Soal Nomor {currentQuestion.question_order} dari{" "}
-                    {workspace.questions.length}
-                  </span>
-                  <span className="text-xs font-semibold text-[#52607A]">
-                    Bobot {currentQuestion.weight}%
-                  </span>
-                </div>
-                <p className="mt-3 text-base font-semibold leading-relaxed text-[#1E293B] sm:text-lg">
-                  {currentQuestion.question_text}
-                </p>
-              </div>
-
-              <EssayEditor
-                value={answersMap[currentQuestion.id] ?? ""}
-                onChange={(html) => handleAnswerChange(currentQuestion.id, html)}
-                disabled={submitting}
-                onActivity={handleEditorActivity}
-              />
-
-              {/* Question Navigation Controls */}
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <button
-                  type="button"
-                  disabled={activeIndex === 0}
-                  onClick={() =>
-                    handleSelectQuestion(Math.max(0, activeIndex - 1))
-                  }
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-5 text-sm font-semibold text-[#1E293B] hover:bg-[#F3F5FD] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                  <span>Soal Sebelumnya</span>
-                </button>
-
-                {activeIndex < workspace.questions.length - 1 ? (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSelectQuestion(
-                        Math.min(workspace.questions.length - 1, activeIndex + 1)
-                      )
-                    }
-                    className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[#6675F7] px-5 text-sm font-semibold text-white hover:bg-[#5363EA]"
-                  >
-                    <span>Soal Berikutnya</span>
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleOpenConfirmModal}
-                    className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-emerald-600 px-6 text-sm font-bold text-white hover:bg-emerald-700"
-                  >
-                    <Send className="h-4 w-4" />
-                    <span>Selesai & Kumpulkan Ujian</span>
-                  </button>
-                )}
-              </div>
-            </>
-          )}
-        </section>
       </main>
 
       {/* Confirm Submit Modal */}
@@ -1093,6 +1350,15 @@ export default function ExamWorkspacePage() {
                     {formatDurationSeconds(remainingSecondsRef.current)}
                   </strong>
                 </p>
+                {flaggedQuestions.length > 0 && (
+                  <p className="mt-1 text-[#9A3412]">
+                    Ditandai untuk ditinjau:{" "}
+                    <strong>
+                      {flaggedQuestions.length} soal (Nomor{" "}
+                      {flaggedQuestions.map((q) => q.question_order).join(", ")})
+                    </strong>
+                  </p>
+                )}
               </div>
 
               {hasNoAnswers ? (
