@@ -113,6 +113,20 @@ const formatActivityDate = (iso: string) => {
   }).format(d);
 };
 
+function getMonitoringStatusRank(status: string): number {
+  const normalized = status.toLowerCase();
+  if (normalized === "submitted" || normalized === "time_expired") return 0;
+  if (normalized === "active" || normalized === "in_progress") return 1;
+  if (normalized === "inactive") return 2;
+  return 3;
+}
+
+function getTimeMs(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 export default function LiveMonitoringPage() {
   const [data, setData] = useState<MonitoringResponse | null>(null);
   const [lecturerName, setLecturerName] = useState("Dosen");
@@ -298,13 +312,34 @@ export default function LiveMonitoringPage() {
 
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (data?.students ?? []).filter((s) => {
-      if (!q) return true;
-      return (
-        s.full_name.toLowerCase().includes(q) ||
-        s.student_number.toLowerCase().includes(q)
-      );
-    });
+    return (data?.students ?? [])
+      .filter((s) => {
+        if (!q) return true;
+        return (
+          s.full_name.toLowerCase().includes(q) ||
+          s.student_number.toLowerCase().includes(q)
+        );
+      })
+      .sort((a, b) => {
+        const rankDiff =
+          getMonitoringStatusRank(a.status) - getMonitoringStatusRank(b.status);
+        if (rankDiff !== 0) return rankDiff;
+
+        const rank = getMonitoringStatusRank(a.status);
+        if (rank === 0) {
+          const submittedDiff =
+            getTimeMs(b.submitted_at) - getTimeMs(a.submitted_at);
+          if (submittedDiff !== 0) return submittedDiff;
+        } else if (rank === 1 || rank === 2) {
+          const activeDiff =
+            getTimeMs(b.last_active_at) - getTimeMs(a.last_active_at);
+          if (activeDiff !== 0) return activeDiff;
+        }
+
+        return a.full_name.localeCompare(b.full_name, "id", {
+          sensitivity: "base",
+        });
+      });
   }, [data?.students, search]);
 
   const PAGE_SIZE = 25;

@@ -4,6 +4,20 @@ import { recordApiMetric } from "@/lib/logger";
 import { isUuid } from "@/lib/supabase/server";
 import { stripHtml } from "@/lib/utils";
 
+function getMonitoringStatusRank(status: string): number {
+  const normalized = status.toLowerCase();
+  if (normalized === "submitted" || normalized === "time_expired") return 0;
+  if (normalized === "active" || normalized === "in_progress") return 1;
+  if (normalized === "inactive") return 2;
+  return 3;
+}
+
+function getTimeMs(iso: unknown): number {
+  if (typeof iso !== "string" || !iso) return 0;
+  const ms = new Date(iso).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 export async function GET(request: Request) {
   const startedAt = performance.now();
   const auth = await requireRole("lecturer");
@@ -358,6 +372,26 @@ export async function GET(request: Request) {
       );
     }
     return true;
+  });
+
+  filteredStudents.sort((a, b) => {
+    const rankDiff =
+      getMonitoringStatusRank(a.status) - getMonitoringStatusRank(b.status);
+    if (rankDiff !== 0) return rankDiff;
+
+    const rank = getMonitoringStatusRank(a.status);
+    if (rank === 0) {
+      const submittedDiff = getTimeMs(b.submitted_at) - getTimeMs(a.submitted_at);
+      if (submittedDiff !== 0) return submittedDiff;
+    } else if (rank === 1 || rank === 2) {
+      const activeDiff =
+        getTimeMs(b.last_active_at) - getTimeMs(a.last_active_at);
+      if (activeDiff !== 0) return activeDiff;
+    }
+
+    return a.full_name.localeCompare(b.full_name, "id", {
+      sensitivity: "base",
+    });
   });
 
   const totalFiltered = filteredStudents.length;

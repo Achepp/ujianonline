@@ -138,7 +138,7 @@ function LoginFormContent() {
             </h1>
             <p className="mt-1 text-sm text-[#52607A]">
               {role === "student"
-                ? "Masuk menggunakan Username NIM dan Password NIM yang didaftarkan dosen (contoh: 261011700719)."
+                ? "Masuk menggunakan Username NIM dan Password NIM"
                 : "Autentikasi akun Dosen menggunakan email akademik dan kata sandi."}
             </p>
           </div>
