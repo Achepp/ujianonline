@@ -136,6 +136,7 @@ export default function LiveMonitoringPage() {
   const [examId, setExamId] = useState<string>("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(
     null
@@ -224,6 +225,19 @@ export default function LiveMonitoringPage() {
     },
     []
   );
+
+  const handleManualSync = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      await Promise.all([
+        fetchMonitoring(examId || undefined, false),
+        new Promise((resolve) => window.setTimeout(resolve, 450)),
+      ]);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   useEffect(() => {
     fetch("/api/auth/me", { cache: "no-store" })
@@ -566,11 +580,13 @@ export default function LiveMonitoringPage() {
       topAction={
         <button
           type="button"
-          onClick={() => fetchMonitoring(examId || undefined, false)}
-          className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[#EEF0FF] px-4 text-sm font-semibold text-[#4352D8] hover:bg-[#E1E5FF]"
+          onClick={handleManualSync}
+          disabled={syncing}
+          aria-busy={syncing}
+          className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full bg-[#EEF0FF] px-4 text-sm font-semibold text-[#4352D8] transition-colors hover:bg-[#E1E5FF] disabled:cursor-wait disabled:opacity-75"
         >
-          <RefreshCw className="h-4 w-4" />
-          <span>Sinkronkan</span>
+          <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+          <span>{syncing ? "Menyinkronkan..." : "Sinkronkan"}</span>
         </button>
       }
     >
