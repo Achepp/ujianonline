@@ -39,7 +39,7 @@ export async function GET() {
     exam_title: examMap.get(n.exam_id) ?? "Ujian",
   }));
 
-  return NextResponse.json({ notifications });
+  return NextResponse.json({ notifications, student_name: user.full_name });
 }
 
 export async function PATCH(request: Request) {

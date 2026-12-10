@@ -1,8 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Clock, ShieldCheck } from "lucide-react";
+import { Check, Clock, Loader2, RotateCcw, ShieldCheck, Volume2 } from "lucide-react";
 import { formatTimeID } from "@/lib/utils";
+import { buildProctorSpeechText } from "@/lib/notification-speech";
+import {
+  clearCachedProctorAudio,
+  initAudioUnlock,
+  playProctorVoice,
+  stopProctorVoice,
+  type ProctorAudioProvider,
+  type ProctorAudioState,
+} from "@/lib/proctor-audio";
 
 interface IncomingNotification {
   id: string;
@@ -134,10 +143,15 @@ function WarningCircleIcon() {
 export function StudentNotificationPopup() {
   const [queue, setQueue] = useState<IncomingNotification[]>([]);
   const [acknowledging, setAcknowledging] = useState(false);
+  const [studentName, setStudentName] = useState("");
+  const [audioState, setAudioState] = useState<ProctorAudioState | "idle">("idle");
+  const [audioProvider, setAudioProvider] = useState<ProctorAudioProvider>(null);
   const dismissedIdsRef = useRef<Set<string>>(new Set());
   const sequenceMapRef = useRef<Map<string, number>>(new Map());
   const nextSeqRef = useRef(1);
   const ackButtonRef = useRef<HTMLButtonElement | null>(null);
+  const studentNameRef = useRef("");
+  const audioAbortRef = useRef<AbortController | null>(null);
 
   const mergeNotifications = useCallback((incoming: IncomingNotification[]) => {
     if (!incoming.length) return;
@@ -177,6 +191,10 @@ export function StudentNotificationPopup() {
         });
         if (!res.ok || !active) return;
         const json = await res.json();
+        if (typeof json.student_name === "string") {
+          studentNameRef.current = json.student_name;
+          setStudentName(json.student_name);
+        }
         if (Array.isArray(json.notifications)) {
           mergeNotifications(json.notifications);
         }
@@ -207,9 +225,62 @@ export function StudentNotificationPopup() {
   const current = queue[0] ?? null;
 
   useEffect(() => {
+    return initAudioUnlock();
+  }, []);
+
+  const triggerNotificationAudio = useCallback(
+    (notif: IncomingNotification, playToneFirst = true) => {
+      audioAbortRef.current?.abort();
+      const controller = new AbortController();
+      audioAbortRef.current = controller;
+
+      setAudioProvider(null);
+      setAudioState("loading");
+
+      const spokenText = buildProctorSpeechText(
+        studentNameRef.current || studentName,
+        notif.message
+      );
+
+      void playProctorVoice({
+        notificationId: notif.id,
+        spokenText,
+        signal: controller.signal,
+        playToneFirst,
+        onStateChange: (nextState) => {
+          if (!controller.signal.aborted) {
+            setAudioState(nextState);
+          }
+        },
+        onProvider: (provider) => {
+          if (!controller.signal.aborted) {
+            setAudioProvider(provider);
+          }
+        },
+      });
+    },
+    // studentNameRef is kept in sync for immediate read without re-triggering playback
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  useEffect(() => {
     if (!current?.id) return;
     ackButtonRef.current?.focus({ preventScroll: true });
   }, [current?.id]);
+
+  useEffect(() => {
+    if (!current || acknowledging) return;
+    triggerNotificationAudio(current, true);
+
+    return () => {
+      audioAbortRef.current?.abort();
+      audioAbortRef.current = null;
+      stopProctorVoice();
+    };
+    // Trigger once per active notification ID
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current?.id, acknowledging, triggerNotificationAudio]);
 
   useEffect(() => {
     if (!current?.id || acknowledging) return;
@@ -240,6 +311,12 @@ export function StudentNotificationPopup() {
 
   const handleAcknowledge = async () => {
     if (!current || acknowledging) return;
+    audioAbortRef.current?.abort();
+    audioAbortRef.current = null;
+    stopProctorVoice();
+    clearCachedProctorAudio(current.id);
+    setAudioState("idle");
+    setAudioProvider(null);
     try {
       if (typeof navigator !== "undefined" && "vibrate" in navigator) {
         navigator.vibrate?.(0);
@@ -356,6 +433,54 @@ export function StudentNotificationPopup() {
               </p>
             </div>
           </div>
+
+          {/* Voice Playback / Replay Strip */}
+          <button
+            type="button"
+            onClick={() => triggerNotificationAudio(current, false)}
+            disabled={audioState === "loading"}
+            aria-label={
+              audioState === "blocked"
+                ? "Suara diblokir browser — Ketuk untuk dengar peringatan"
+                : audioState === "loading"
+                  ? "Menyiapkan suara peringatan"
+                  : audioState === "playing"
+                    ? "Memutar suara peringatan"
+                    : "Putar ulang suara peringatan"
+            }
+            className={`mt-3 flex w-full cursor-pointer items-center justify-between gap-2 rounded-[14px] border px-3.5 py-2.5 text-left text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#B91C1C] disabled:cursor-wait disabled:opacity-75 ${
+              audioState === "blocked"
+                ? "border-[#F59E0B] bg-[#FEF3C7] text-[#92400E] hover:bg-[#FDE68A]"
+                : audioState === "playing"
+                  ? "border-[#DC141D]/35 bg-[#FDE2E2] text-[#991B1B] hover:bg-[#FBD5D5]"
+                  : "border-[#F3C6C9] bg-white text-[#7F1D1D] hover:bg-[#FFF5F5]"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              {audioState === "loading" ? (
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#B91C1C]" aria-hidden="true" />
+              ) : audioState === "playing" || audioState === "blocked" ? (
+                <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <RotateCcw className="h-3.5 w-3.5 shrink-0 text-[#B91C1C]" aria-hidden="true" />
+              )}
+              <span>
+                {audioState === "blocked"
+                  ? "Suara diblokir browser — Ketuk untuk dengar peringatan"
+                  : audioState === "loading"
+                    ? "Menyiapkan suara peringatan..."
+                    : audioState === "playing"
+                      ? "Memutar suara peringatan..."
+                      : "Putar ulang suara peringatan"}
+              </span>
+            </span>
+
+            {audioProvider && audioState === "playing" && (
+              <span className="shrink-0 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#991B1B]">
+                {audioProvider === "gemini" ? "AI Voice" : "Suara Browser"}
+              </span>
+            )}
+          </button>
         </div>
 
         {/* Acknowledge CTA Button */}
