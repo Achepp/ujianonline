@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { insertAuditLog, isUuid } from "@/lib/supabase/server";
 import { publishStudentNotification } from "@/lib/notification-hub";
+import { warmProctorTtsCache } from "@/lib/proctor-tts-server";
 
 export async function POST(request: Request) {
   const auth = await requireRole("lecturer");
@@ -80,13 +81,20 @@ export async function POST(request: Request) {
     );
   }
 
-  const { data: isEnrolled } = await supabase
-    .from("course_members")
-    .select("id")
-    .eq("course_id", exam.course_id)
-    .eq("student_id", studentId)
-    .eq("enrollment_status", "active")
-    .maybeSingle();
+  const [{ data: isEnrolled }, { data: studentUser }] = await Promise.all([
+    supabase
+      .from("course_members")
+      .select("id")
+      .eq("course_id", exam.course_id)
+      .eq("student_id", studentId)
+      .eq("enrollment_status", "active")
+      .maybeSingle(),
+    supabase
+      .from("users")
+      .select("full_name")
+      .eq("id", studentId)
+      .maybeSingle(),
+  ]);
 
   if (!isEnrolled) {
     return NextResponse.json(
@@ -131,6 +139,15 @@ export async function POST(request: Request) {
   };
 
   publishStudentNotification(payload);
+
+  if (studentUser?.full_name) {
+    warmProctorTtsCache({
+      notificationId: notification.id,
+      studentId,
+      studentFullName: studentUser.full_name,
+      message,
+    });
+  }
 
   return NextResponse.json({ notification: payload }, { status: 201 });
 }

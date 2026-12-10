@@ -475,11 +475,12 @@ export function StudentNotificationPopup() {
               </span>
             </span>
 
-            {audioProvider && audioState === "playing" && (
-              <span className="shrink-0 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#991B1B]">
-                {audioProvider === "gemini" ? "AI Voice" : "Suara Browser"}
-              </span>
-            )}
+            {audioProvider &&
+              (audioState === "playing" || audioState === "done") && (
+                <span className="shrink-0 rounded-full bg-white/80 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#991B1B]">
+                  {audioProvider === "gemini" ? "AI Voice" : "Suara Browser"}
+                </span>
+              )}
           </button>
         </div>
 
