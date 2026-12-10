@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { AppShell } from "@/components/ui/AppShell";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Modal } from "@/components/ui/Modal";
 import { getLecturerNavItems } from "@/components/lecturer/lecturer-nav";
@@ -49,6 +50,7 @@ interface MonitoredStudent {
   full_name: string;
   email: string;
   student_number: string;
+  avatar_url?: string | null;
   session_id: string | null;
   status: string;
   connection_status?: "online" | "inactive" | "offline" | "submitted";
@@ -286,6 +288,15 @@ export default function LiveMonitoringPage() {
               event: "INSERT",
               schema: "public",
               table: "activity_logs",
+            },
+            triggerSilentRefresh
+          )
+          .on(
+            "postgres_changes",
+            {
+              event: "UPDATE",
+              schema: "public",
+              table: "users",
             },
             triggerSilentRefresh
           )
@@ -649,12 +660,6 @@ export default function LiveMonitoringPage() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {pagedStudents.map((s) => {
                   const style = getStudentCardStyle(s);
-                  const initials = s.full_name
-                    .split(" ")
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .map((p) => p[0]?.toUpperCase())
-                    .join("");
 
                   return (
                     <article
@@ -662,12 +667,14 @@ export default function LiveMonitoringPage() {
                       className={`flex flex-col items-center justify-between rounded-[28px] p-6 text-center transition-transform duration-200 hover:-translate-y-0.5 ${style.bg}`}
                     >
                       <div className="w-full">
-                        {/* Centered Circular Initial Avatar */}
-                        <div
-                          className={`mx-auto flex h-20 w-20 items-center justify-center rounded-full text-xl font-extrabold text-white shadow-sm ring-4 ring-white/80 ${style.avatarBg}`}
-                          aria-hidden="true"
-                        >
-                          {initials || "MS"}
+                        {/* Centered Circular Avatar (photo or status-colored initials) */}
+                        <div className="flex justify-center">
+                          <UserAvatar
+                            name={s.full_name}
+                            avatarUrl={s.avatar_url}
+                            size="lg"
+                            className={`h-20 w-20 text-xl font-extrabold shadow-sm ring-4 ring-white/80 ${style.avatarBg}`}
+                          />
                         </div>
 
                         {/* Student Name & Subtitle */}
@@ -799,6 +806,24 @@ export default function LiveMonitoringPage() {
       >
         {selectedStudent && (
           <div className="space-y-5">
+            <div className="flex items-center gap-3 rounded-2xl bg-[#F4F6FC] p-3.5">
+              <UserAvatar
+                name={selectedStudent.full_name}
+                avatarUrl={selectedStudent.avatar_url}
+                size="md"
+              />
+              <div className="min-w-0">
+                <p className="truncate text-sm font-bold text-[#1E293B]">
+                  {selectedStudent.full_name}
+                </p>
+                <p className="truncate text-xs text-[#52607A]">
+                  {isSyntheticStudentEmail(selectedStudent.email)
+                    ? `NIM ${selectedStudent.student_number}`
+                    : `NIM ${selectedStudent.student_number} · ${selectedStudent.email}`}
+                </p>
+              </div>
+            </div>
+
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
               <div className="rounded-xl bg-[#F4F6FC] p-3">
                 <p className="text-[11px] text-[#52607A]">Status</p>

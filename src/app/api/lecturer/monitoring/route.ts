@@ -1,8 +1,86 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { requireRole } from "@/lib/auth";
+import { isMissingAvatarColumnError, requireRole } from "@/lib/auth";
 import { recordApiMetric } from "@/lib/logger";
-import { isUuid } from "@/lib/supabase/server";
+import { createSupabaseAdminClient, isUuid } from "@/lib/supabase/server";
 import { stripHtml } from "@/lib/utils";
+
+interface MonitoredStudentProfile {
+  id: string;
+  full_name: string;
+  email: string;
+  student_number: string | null;
+  avatar_url: string | null;
+}
+
+async function fetchMonitoredStudentProfiles(
+  supabase: SupabaseClient,
+  studentIds: string[]
+): Promise<MonitoredStudentProfile[]> {
+  if (studentIds.length === 0) return [];
+
+  const { data, error } = await supabase
+    .from("users")
+    .select("id, full_name, email, student_number, avatar_url")
+    .in("id", studentIds);
+
+  if (!error && data) {
+    return data.map((row) => ({
+      id: String(row.id),
+      full_name: String(row.full_name ?? "Mahasiswa"),
+      email: String(row.email ?? ""),
+      student_number:
+        typeof row.student_number === "string" ? row.student_number : null,
+      avatar_url:
+        typeof row.avatar_url === "string" && row.avatar_url.trim()
+          ? row.avatar_url.trim()
+          : null,
+    }));
+  }
+
+  if (error && !isMissingAvatarColumnError(error)) {
+    return [];
+  }
+
+  const { data: legacyData } = await supabase
+    .from("users")
+    .select("id, full_name, email, student_number")
+    .in("id", studentIds);
+
+  const avatarById = new Map<string, string | null>();
+  const adminClient = createSupabaseAdminClient();
+  if (adminClient) {
+    const needed = new Set(studentIds);
+    for (let page = 1; page <= 5 && avatarById.size < needed.size; page += 1) {
+      const { data: listData, error: listErr } =
+        await adminClient.auth.admin.listUsers({
+          page,
+          perPage: 1000,
+        });
+      if (listErr || !listData?.users?.length) break;
+      for (const authUser of listData.users) {
+        if (!needed.has(authUser.id)) continue;
+        const rawAvatar = authUser.user_metadata?.avatar_url;
+        avatarById.set(
+          authUser.id,
+          typeof rawAvatar === "string" && rawAvatar.trim()
+            ? rawAvatar.trim()
+            : null
+        );
+      }
+      if (listData.users.length < 1000) break;
+    }
+  }
+
+  return (legacyData ?? []).map((row) => ({
+    id: String(row.id),
+    full_name: String(row.full_name ?? "Mahasiswa"),
+    email: String(row.email ?? ""),
+    student_number:
+      typeof row.student_number === "string" ? row.student_number : null,
+    avatar_url: avatarById.get(String(row.id)) ?? null,
+  }));
+}
 
 function getMonitoringStatusRank(status: string): number {
   const normalized = status.toLowerCase();
@@ -132,20 +210,8 @@ export async function GET(request: Request) {
   const studentIds = members.map((m) => m.student_id);
   const sessionIds = sessionsList.map((s) => String(s.id));
 
-  const [usersRes, answersRes, activitiesRes] = await Promise.all([
-    studentIds.length > 0
-      ? supabase
-          .from("users")
-          .select("id, full_name, email, student_number")
-          .in("id", studentIds)
-      : Promise.resolve({
-          data: [] as Array<{
-            id: string;
-            full_name: string;
-            email: string;
-            student_number: string | null;
-          }>,
-        }),
+  const [studentProfiles, answersRes, activitiesRes] = await Promise.all([
+    fetchMonitoredStudentProfiles(supabase, studentIds),
     sessionIds.length > 0
       ? supabase
           .from("answers")
@@ -173,9 +239,7 @@ export async function GET(request: Request) {
   ]);
 
   // Build O(1) lookup maps to eliminate O(N^2) scans
-  const usersMap = new Map(
-    (usersRes.data ?? []).map((u) => [u.id, u])
-  );
+  const usersMap = new Map(studentProfiles.map((u) => [u.id, u]));
   const sessionsMap = new Map(
     sessionsList.map((s) => [String(s.student_id), s])
   );
@@ -249,6 +313,7 @@ export async function GET(request: Request) {
         full_name: student?.full_name ?? "Mahasiswa",
         email: student?.email ?? "",
         student_number: student?.student_number ?? "-",
+        avatar_url: student?.avatar_url ?? null,
         session_id: null,
         status: "not_started" as const,
         connection_status: "offline" as const,
@@ -325,6 +390,7 @@ export async function GET(request: Request) {
       full_name: student?.full_name ?? "Mahasiswa",
       email: student?.email ?? "",
       student_number: student?.student_number ?? "-",
+      avatar_url: student?.avatar_url ?? null,
       session_id: sessionId,
       status: computedStatus,
       connection_status: connectionStatus,
@@ -436,5 +502,7 @@ export async function GET(request: Request) {
     },
     recent_alerts: recentAlerts,
     server_time: new Date().toISOString(),
+  }, {
+    headers: { "Cache-Control": "no-store" },
   });
 }
