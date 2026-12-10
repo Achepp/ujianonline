@@ -130,6 +130,7 @@ function getTimeMs(iso: string | null | undefined): number {
 export default function LiveMonitoringPage() {
   const [data, setData] = useState<MonitoringResponse | null>(null);
   const [lecturerName, setLecturerName] = useState("Dosen");
+  const [lecturerAvatar, setLecturerAvatar] = useState<string | null>(null);
   const [examId, setExamId] = useState<string>("");
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -223,10 +224,11 @@ export default function LiveMonitoringPage() {
   );
 
   useEffect(() => {
-    fetch("/api/auth/me")
+    fetch("/api/auth/me", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j.user?.full_name) setLecturerName(j.user.full_name);
+        if (j.user) setLecturerAvatar(j.user.avatar_url ?? null);
       })
       .catch(() => {});
   }, []);
@@ -540,7 +542,12 @@ export default function LiveMonitoringPage() {
     <AppShell
       navItems={getLecturerNavItems()}
       brandHref="/lecturer"
-      user={{ full_name: lecturerName, roleLabel: "Dosen Pengampu" }}
+      user={{
+        full_name: lecturerName,
+        roleLabel: "Dosen Pengampu",
+        avatar_url: lecturerAvatar,
+      }}
+      onAvatarChange={setLecturerAvatar}
       searchValue={search}
       onSearchChange={setSearch}
       searchPlaceholder="Cari nama atau NIM mahasiswa..."

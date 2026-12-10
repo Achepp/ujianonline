@@ -59,6 +59,7 @@ export default function GradingDashboardPage() {
   >([]);
   const [selectedExamId, setSelectedExamId] = useState("");
   const [lecturerName, setLecturerName] = useState("Dosen");
+  const [lecturerAvatar, setLecturerAvatar] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [loading, setLoading] = useState(true);
   const [runningId, setRunningId] = useState<string | null>(null);
@@ -94,10 +95,11 @@ export default function GradingDashboardPage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/auth/me")
+    fetch("/api/auth/me", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j.user?.full_name) setLecturerName(j.user.full_name);
+        if (j.user) setLecturerAvatar(j.user.avatar_url ?? null);
       })
       .catch(() => {});
     loadGrading();
@@ -207,7 +209,12 @@ export default function GradingDashboardPage() {
     <AppShell
       navItems={getLecturerNavItems()}
       brandHref="/lecturer"
-      user={{ full_name: lecturerName, roleLabel: "Dosen Pengampu" }}
+      user={{
+        full_name: lecturerName,
+        roleLabel: "Dosen Pengampu",
+        avatar_url: lecturerAvatar,
+      }}
+      onAvatarChange={setLecturerAvatar}
       searchValue={search}
       onSearchChange={setSearch}
       searchPlaceholder="Cari mahasiswa atau ujian..."

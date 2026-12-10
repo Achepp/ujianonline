@@ -27,6 +27,7 @@ export default function ExamBuilderPage() {
   const [courseName, setCourseName] = useState("");
   const [questions, setQuestions] = useState<QuestionWithRubrics[]>([]);
   const [lecturerName, setLecturerName] = useState("Dosen");
+  const [lecturerAvatar, setLecturerAvatar] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -57,11 +58,12 @@ export default function ExamBuilderPage() {
     setError(null);
     try {
       const [meRes, examRes] = await Promise.all([
-        fetch("/api/auth/me"),
+        fetch("/api/auth/me", { cache: "no-store" }),
         fetch(`/api/lecturer/exams/${params.examId}`),
       ]);
       const meJson = await meRes.json();
       if (meJson.user?.full_name) setLecturerName(meJson.user.full_name);
+      if (meJson.user) setLecturerAvatar(meJson.user.avatar_url ?? null);
 
       const json = await examRes.json();
       if (!examRes.ok) {
@@ -201,7 +203,12 @@ export default function ExamBuilderPage() {
     <AppShell
       navItems={getLecturerNavItems()}
       brandHref="/lecturer"
-      user={{ full_name: lecturerName, roleLabel: "Dosen Pengampu" }}
+      user={{
+        full_name: lecturerName,
+        roleLabel: "Dosen Pengampu",
+        avatar_url: lecturerAvatar,
+      }}
+      onAvatarChange={setLecturerAvatar}
       topAction={
         <button
           type="button"

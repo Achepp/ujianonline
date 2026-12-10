@@ -31,6 +31,7 @@ export interface User {
   email: string;
   role: UserRole;
   student_number?: string | null;
+  avatar_url?: string | null;
   created_at: string;
 }
 

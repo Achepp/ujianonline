@@ -57,6 +57,26 @@ export interface AuthUserIdentity {
   user_metadata?: Record<string, unknown>;
 }
 
+export function isMissingAvatarColumnError(
+  error: { code?: string; message?: string } | null | undefined
+): boolean {
+  if (!error) return false;
+  return (
+    error.code === "42703" ||
+    error.code === "PGRST204" ||
+    Boolean(error.message?.toLowerCase().includes("avatar_url"))
+  );
+}
+
+function extractMetadataAvatarUrl(
+  meta: Record<string, unknown> | undefined
+): string | null {
+  const raw = meta?.avatar_url;
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
 export async function ensureUserProfile(
   supabase: SupabaseClient,
   authUser: AuthUserIdentity
@@ -66,23 +86,50 @@ export async function ensureUserProfile(
     return cached.profile;
   }
 
+  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+  const metadataAvatarUrl = extractMetadataAvatarUrl(meta);
+
   const { data: existing, error: fetchError } = await supabase
     .from("users")
-    .select("id, full_name, email, role, student_number, created_at")
+    .select("id, full_name, email, role, student_number, avatar_url, created_at")
     .eq("id", authUser.id)
     .maybeSingle();
 
   if (existing) {
-    const profile = existing as PublicUser;
+    const row = existing as PublicUser;
+    const profile: PublicUser = {
+      ...row,
+      avatar_url: row.avatar_url ?? null,
+    };
     cacheUserProfile(profile);
     return profile;
+  }
+
+  if (fetchError && isMissingAvatarColumnError(fetchError)) {
+    const { data: legacyExisting, error: legacyFetchError } = await supabase
+      .from("users")
+      .select("id, full_name, email, role, student_number, created_at")
+      .eq("id", authUser.id)
+      .maybeSingle();
+
+    if (legacyExisting) {
+      const profile: PublicUser = {
+        ...(legacyExisting as PublicUser),
+        avatar_url: metadataAvatarUrl,
+      };
+      cacheUserProfile(profile);
+      return profile;
+    }
+
+    if (legacyFetchError && legacyFetchError.code === "42P01") {
+      return null;
+    }
   }
 
   if (fetchError && fetchError.code === "42P01") {
     return null;
   }
 
-  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
   const role: UserRole = meta.role === "lecturer" ? "lecturer" : "student";
   const email = (authUser.email ?? "").toLowerCase();
   const fullName =
@@ -94,7 +141,7 @@ export async function ensureUserProfile(
       ? meta.student_number.trim()
       : null;
 
-  const { data: created } = await supabase
+  const { data: created, error: upsertError } = await supabase
     .from("users")
     .upsert(
       {
@@ -103,13 +150,47 @@ export async function ensureUserProfile(
         email,
         role,
         student_number: studentNumber,
+        avatar_url: metadataAvatarUrl,
       },
       { onConflict: "id" }
     )
-    .select("id, full_name, email, role, student_number, created_at")
+    .select("id, full_name, email, role, student_number, avatar_url, created_at")
     .maybeSingle();
 
-  const createdProfile = (created as PublicUser | null) ?? null;
+  if (upsertError && isMissingAvatarColumnError(upsertError)) {
+    const { data: legacyCreated } = await supabase
+      .from("users")
+      .upsert(
+        {
+          id: authUser.id,
+          full_name: fullName,
+          email,
+          role,
+          student_number: studentNumber,
+        },
+        { onConflict: "id" }
+      )
+      .select("id, full_name, email, role, student_number, created_at")
+      .maybeSingle();
+
+    const legacyProfile = legacyCreated
+      ? ({
+          ...(legacyCreated as PublicUser),
+          avatar_url: metadataAvatarUrl,
+        } satisfies PublicUser)
+      : null;
+    if (legacyProfile) {
+      cacheUserProfile(legacyProfile);
+    }
+    return legacyProfile;
+  }
+
+  const createdProfile = created
+    ? ({
+        ...(created as PublicUser),
+        avatar_url: (created as PublicUser).avatar_url ?? null,
+      } satisfies PublicUser)
+    : null;
   if (createdProfile) {
     cacheUserProfile(createdProfile);
   }

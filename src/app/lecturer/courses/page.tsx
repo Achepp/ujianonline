@@ -37,6 +37,7 @@ interface MemberItem {
 
 export default function LecturerCoursesPage() {
   const [lecturerName, setLecturerName] = useState("Dosen");
+  const [lecturerAvatar, setLecturerAvatar] = useState<string | null>(null);
   const [courses, setCourses] = useState<CourseItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -107,6 +108,7 @@ export default function LecturerCoursesPage() {
       if (!res.ok) throw new Error("Gagal memuat daftar mata kuliah.");
       const json = await res.json();
       setLecturerName(json.lecturer?.full_name ?? "Dosen");
+      setLecturerAvatar(json.lecturer?.avatar_url ?? null);
       setCourses(json.courses ?? []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat data.");
@@ -377,7 +379,12 @@ export default function LecturerCoursesPage() {
     <AppShell
       navItems={getLecturerNavItems()}
       brandHref="/lecturer"
-      user={{ full_name: lecturerName, roleLabel: "Dosen Pengampu" }}
+      user={{
+        full_name: lecturerName,
+        roleLabel: "Dosen Pengampu",
+        avatar_url: lecturerAvatar,
+      }}
+      onAvatarChange={setLecturerAvatar}
       searchValue={search}
       onSearchChange={setSearch}
       searchPlaceholder="Cari mata kuliah..."

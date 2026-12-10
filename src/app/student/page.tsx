@@ -20,6 +20,7 @@ interface StudentDashboardData {
     full_name: string;
     email: string;
     student_number?: string;
+    avatar_url?: string | null;
   };
   selectedCourseId: string | null;
   courses: Array<{
@@ -58,7 +59,7 @@ export default function StudentDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/student/dashboard");
+      const res = await fetch("/api/student/dashboard", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) {
         setError(json.error ?? "Gagal memuat dashboard mahasiswa.");
@@ -164,8 +165,19 @@ export default function StudentDashboardPage() {
               roleLabel: data.student.student_number
                 ? `NIM ${data.student.student_number}`
                 : "Mahasiswa",
+              avatar_url: data.student.avatar_url ?? null,
             }
           : null
+      }
+      onAvatarChange={(nextAvatarUrl) =>
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                student: { ...prev.student, avatar_url: nextAvatarUrl },
+              }
+            : prev
+        )
       }
       searchValue={search}
       onSearchChange={setSearch}

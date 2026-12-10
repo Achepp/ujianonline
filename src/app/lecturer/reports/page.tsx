@@ -41,6 +41,7 @@ interface ReportData {
 export default function LecturerReportsPage() {
   const [data, setData] = useState<ReportData | null>(null);
   const [lecturerName, setLecturerName] = useState("Dosen");
+  const [lecturerAvatar, setLecturerAvatar] = useState<string | null>(null);
   const [examId, setExamId] = useState("");
   const [loading, setLoading] = useState(true);
 
@@ -58,10 +59,11 @@ export default function LecturerReportsPage() {
   };
 
   useEffect(() => {
-    fetch("/api/auth/me")
+    fetch("/api/auth/me", { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => {
         if (j.user?.full_name) setLecturerName(j.user.full_name);
+        if (j.user) setLecturerAvatar(j.user.avatar_url ?? null);
       })
       .catch(() => {});
     loadReports();
@@ -75,7 +77,12 @@ export default function LecturerReportsPage() {
     <AppShell
       navItems={getLecturerNavItems()}
       brandHref="/lecturer"
-      user={{ full_name: lecturerName, roleLabel: "Dosen Pengampu" }}
+      user={{
+        full_name: lecturerName,
+        roleLabel: "Dosen Pengampu",
+        avatar_url: lecturerAvatar,
+      }}
+      onAvatarChange={setLecturerAvatar}
       topAction={
         <a
           href={exportUrl}

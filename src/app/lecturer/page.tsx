@@ -33,7 +33,12 @@ interface LecturerExamItem {
 }
 
 interface LecturerDashboardPayload {
-  lecturer: { id: string; full_name: string; email: string };
+  lecturer: {
+    id: string;
+    full_name: string;
+    email: string;
+    avatar_url?: string | null;
+  };
   courses: Array<{
     id: string;
     course_name: string;
@@ -144,8 +149,22 @@ export default function LecturerDashboardPage() {
       brandHref="/lecturer"
       user={
         data
-          ? { full_name: data.lecturer.full_name, roleLabel: "Dosen Pengampu" }
+          ? {
+              full_name: data.lecturer.full_name,
+              roleLabel: "Dosen Pengampu",
+              avatar_url: data.lecturer.avatar_url ?? null,
+            }
           : null
+      }
+      onAvatarChange={(nextAvatarUrl) =>
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                lecturer: { ...prev.lecturer, avatar_url: nextAvatarUrl },
+              }
+            : prev
+        )
       }
       searchValue={search}
       onSearchChange={setSearch}

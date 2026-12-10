@@ -34,6 +34,7 @@ interface ExamItem {
 function LecturerExamsContent() {
   const searchParams = useSearchParams();
   const [lecturerName, setLecturerName] = useState("Dosen");
+  const [lecturerAvatar, setLecturerAvatar] = useState<string | null>(null);
   const [courses, setCourses] = useState<CourseOpt[]>([]);
   const [exams, setExams] = useState<ExamItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -64,6 +65,7 @@ function LecturerExamsContent() {
       if (!res.ok) throw new Error("Gagal memuat daftar ujian.");
       const json = await res.json();
       setLecturerName(json.lecturer?.full_name ?? "Dosen");
+      setLecturerAvatar(json.lecturer?.avatar_url ?? null);
       setCourses(json.courses ?? []);
       setExams(json.exams ?? []);
       if (!courseId && json.courses?.[0]?.id) {
@@ -164,7 +166,12 @@ function LecturerExamsContent() {
     <AppShell
       navItems={getLecturerNavItems()}
       brandHref="/lecturer"
-      user={{ full_name: lecturerName, roleLabel: "Dosen Pengampu" }}
+      user={{
+        full_name: lecturerName,
+        roleLabel: "Dosen Pengampu",
+        avatar_url: lecturerAvatar,
+      }}
+      onAvatarChange={setLecturerAvatar}
       searchValue={search}
       onSearchChange={setSearch}
       searchPlaceholder="Cari judul ujian..."

@@ -10,8 +10,19 @@ CREATE TABLE IF NOT EXISTS public.users (
   email TEXT UNIQUE NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('student', 'lecturer')),
   student_number TEXT,
+  avatar_url TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE public.users
+  ADD COLUMN IF NOT EXISTS avatar_url TEXT;
+
+UPDATE public.users AS u
+SET avatar_url = NULLIF(TRIM(au.raw_user_meta_data->>'avatar_url'), '')
+FROM auth.users AS au
+WHERE au.id = u.id
+  AND u.avatar_url IS NULL
+  AND NULLIF(TRIM(au.raw_user_meta_data->>'avatar_url'), '') IS NOT NULL;
 
 -- 2. courses
 CREATE TABLE IF NOT EXISTS public.courses (
@@ -378,6 +389,7 @@ DECLARE
   v_role TEXT;
   v_full_name TEXT;
   v_student_number TEXT;
+  v_avatar_url TEXT;
 BEGIN
   v_role := CASE
     WHEN NEW.raw_user_meta_data->>'role' = 'lecturer' THEN 'lecturer'
@@ -390,14 +402,16 @@ BEGIN
   );
 
   v_student_number := NULLIF(TRIM(NEW.raw_user_meta_data->>'student_number'), '');
+  v_avatar_url := NULLIF(TRIM(NEW.raw_user_meta_data->>'avatar_url'), '');
 
-  INSERT INTO public.users (id, full_name, email, role, student_number)
-  VALUES (NEW.id, v_full_name, LOWER(NEW.email), v_role, v_student_number)
+  INSERT INTO public.users (id, full_name, email, role, student_number, avatar_url)
+  VALUES (NEW.id, v_full_name, LOWER(NEW.email), v_role, v_student_number, v_avatar_url)
   ON CONFLICT (id) DO UPDATE
     SET full_name = EXCLUDED.full_name,
         email = EXCLUDED.email,
         role = EXCLUDED.role,
-        student_number = COALESCE(EXCLUDED.student_number, public.users.student_number);
+        student_number = COALESCE(EXCLUDED.student_number, public.users.student_number),
+        avatar_url = COALESCE(EXCLUDED.avatar_url, public.users.avatar_url);
 
   IF v_role = 'student' AND NEW.email IS NOT NULL THEN
     INSERT INTO public.course_members (course_id, student_id, enrollment_status)
@@ -819,3 +833,54 @@ CREATE INDEX IF NOT EXISTS idx_grade_details_grade_id
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_user_created
   ON public.audit_logs (user_id, created_at DESC);
+
+-- ============================================================
+-- STORAGE BUCKET & RLS POLICIES (AVATARS)
+-- ============================================================
+
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES (
+  'avatars',
+  'avatars',
+  true,
+  2097152,
+  ARRAY['image/jpeg', 'image/png', 'image/webp']
+)
+ON CONFLICT (id) DO UPDATE
+  SET public = EXCLUDED.public,
+      file_size_limit = EXCLUDED.file_size_limit,
+      allowed_mime_types = EXCLUDED.allowed_mime_types;
+
+DROP POLICY IF EXISTS "avatars_public_read" ON storage.objects;
+DROP POLICY IF EXISTS "avatars_user_insert_own" ON storage.objects;
+DROP POLICY IF EXISTS "avatars_user_update_own" ON storage.objects;
+DROP POLICY IF EXISTS "avatars_user_delete_own" ON storage.objects;
+
+CREATE POLICY "avatars_public_read" ON storage.objects
+  FOR SELECT
+  USING (bucket_id = 'avatars');
+
+CREATE POLICY "avatars_user_insert_own" ON storage.objects
+  FOR INSERT TO authenticated
+  WITH CHECK (
+    bucket_id = 'avatars'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+CREATE POLICY "avatars_user_update_own" ON storage.objects
+  FOR UPDATE TO authenticated
+  USING (
+    bucket_id = 'avatars'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  )
+  WITH CHECK (
+    bucket_id = 'avatars'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );
+
+CREATE POLICY "avatars_user_delete_own" ON storage.objects
+  FOR DELETE TO authenticated
+  USING (
+    bucket_id = 'avatars'
+    AND (storage.foldername(name))[1] = auth.uid()::text
+  );

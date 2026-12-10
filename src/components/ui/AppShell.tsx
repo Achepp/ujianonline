@@ -1,10 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Menu, Search, X } from "lucide-react";
+import { Camera, LogOut, Menu, Search, X } from "lucide-react";
 import { BrandMark } from "@/components/ui/BrandMark";
+import { ProfilePhotoModal } from "@/components/ui/ProfilePhotoModal";
+import { UserAvatar } from "@/components/ui/UserAvatar";
 import { cn } from "@/lib/utils";
 
 export interface NavItem {
@@ -20,7 +22,9 @@ interface AppShellProps {
   user?: {
     full_name: string;
     roleLabel: string;
+    avatar_url?: string | null;
   } | null;
+  onAvatarChange?: (avatarUrl: string | null) => void;
   searchValue?: string;
   onSearchChange?: (val: string) => void;
   searchPlaceholder?: string;
@@ -36,6 +40,7 @@ export function AppShell({
   navItems,
   brandHref = "/",
   user,
+  onAvatarChange,
   searchValue,
   onSearchChange,
   searchPlaceholder = "Cari mata kuliah atau ujian...",
@@ -49,15 +54,53 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(
+    user?.avatar_url ?? null
+  );
 
-  const initials = user?.full_name
-    ? user.full_name
-        .split(" ")
-        .filter(Boolean)
-        .slice(0, 2)
-        .map((s) => s[0]?.toUpperCase())
-        .join("")
-    : "SE";
+  useEffect(() => {
+    if (user?.avatar_url !== undefined) {
+      setAvatarUrl(user.avatar_url ?? null);
+    }
+  }, [user?.avatar_url]);
+
+  useEffect(() => {
+    if (!user || user.avatar_url !== undefined) return;
+    let active = true;
+    fetch("/api/auth/me", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json?.user) return;
+        setAvatarUrl(json.user.avatar_url ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    const onAvatarEvent = (e: Event) => {
+      const custom = e as CustomEvent<{ avatarUrl: string | null }>;
+      setAvatarUrl(custom.detail?.avatarUrl ?? null);
+    };
+    window.addEventListener("smart-exam:avatar-updated", onAvatarEvent);
+    return () => {
+      window.removeEventListener("smart-exam:avatar-updated", onAvatarEvent);
+    };
+  }, []);
+
+  const handleAvatarUpdated = (nextUrl: string | null) => {
+    setAvatarUrl(nextUrl);
+    onAvatarChange?.(nextUrl);
+    window.dispatchEvent(
+      new CustomEvent("smart-exam:avatar-updated", {
+        detail: { avatarUrl: nextUrl },
+      })
+    );
+    router.refresh();
+  };
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -211,27 +254,42 @@ export function AppShell({
               {topAction}
 
               {user && (
-                <div className="flex items-center gap-2.5 rounded-full bg-[#F7F9FD] py-1.5 pl-1.5 pr-3">
-                  <span
-                    className="flex h-8 w-8 items-center justify-center rounded-full bg-[#6675F7] text-xs font-bold text-white"
-                    aria-hidden="true"
+                <div className="flex items-center gap-1 rounded-full bg-[#F7F9FD] p-1 pr-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setProfileModalOpen(true)}
+                    title="Ubah foto profil"
+                    aria-label="Ubah foto profil"
+                    className="group flex min-h-9 cursor-pointer items-center gap-2.5 rounded-full py-0.5 pl-0.5 pr-2.5 text-left transition-colors hover:bg-[#EEF0FF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#6675F7]"
                   >
-                    {initials}
-                  </span>
-                  <div className="hidden text-left sm:block">
-                    <p className="text-xs font-bold leading-tight text-[#1E293B]">
-                      {user.full_name}
-                    </p>
-                    <p className="text-[11px] font-medium text-[#52607A]">
-                      {user.roleLabel}
-                    </p>
-                  </div>
+                    <span className="relative inline-flex shrink-0">
+                      <UserAvatar
+                        name={user.full_name}
+                        avatarUrl={avatarUrl}
+                        size="sm"
+                      />
+                      <span
+                        className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-white bg-[#1E293B] text-white transition-colors group-hover:bg-[#6675F7]"
+                        aria-hidden="true"
+                      >
+                        <Camera className="h-2.5 w-2.5" />
+                      </span>
+                    </span>
+                    <span className="hidden sm:block">
+                      <span className="block text-xs font-bold leading-tight text-[#1E293B]">
+                        {user.full_name}
+                      </span>
+                      <span className="block text-[11px] font-medium text-[#52607A]">
+                        {user.roleLabel}
+                      </span>
+                    </span>
+                  </button>
                   <button
                     type="button"
                     onClick={handleLogout}
                     title="Keluar"
                     aria-label="Keluar dari akun"
-                    className="ml-1 flex h-8 w-8 items-center justify-center rounded-full text-[#52607A] transition-colors hover:bg-rose-50 hover:text-rose-600"
+                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#52607A] transition-colors hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-600"
                   >
                     <LogOut className="h-4 w-4" />
                   </button>
@@ -254,6 +312,17 @@ export function AppShell({
 
       {/* Floating Bottom-Right Panel (mirrors screenshot "In Progress" overlay) */}
       {floatingPanel}
+
+      {user && (
+        <ProfilePhotoModal
+          open={profileModalOpen}
+          onClose={() => setProfileModalOpen(false)}
+          userName={user.full_name}
+          roleLabel={user.roleLabel}
+          currentAvatarUrl={avatarUrl}
+          onSuccess={handleAvatarUpdated}
+        />
+      )}
     </div>
   );
 }
