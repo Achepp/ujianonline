@@ -12,6 +12,7 @@ import {
   Upload,
 } from "lucide-react";
 import { AppShell } from "@/components/ui/AppShell";
+import { FormattedQuestionText } from "@/components/exam/FormattedQuestionText";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Modal } from "@/components/ui/Modal";
 import { getLecturerNavItems } from "@/components/lecturer/lecturer-nav";
@@ -344,9 +345,11 @@ export default function ExamBuilderPage() {
                       </div>
                     </div>
 
-                    <p className="mt-3 text-sm leading-relaxed font-medium text-[#1E293B]">
-                      {q.question_text}
-                    </p>
+                    <FormattedQuestionText
+                      text={q.question_text}
+                      variant="compact"
+                      className="mt-3"
+                    />
 
                     {q.rubrics.length > 0 && (
                       <div className="mt-4 grid grid-cols-1 gap-2 rounded-xl bg-[#F8FAFE] p-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -390,11 +393,13 @@ export default function ExamBuilderPage() {
             </p>
             <div className="mt-4 space-y-3">
               <textarea
-                rows={3}
+                rows={5}
                 required
                 value={newQuestionText}
                 onChange={(e) => setNewQuestionText(e.target.value)}
-                placeholder="Tuliskan pertanyaan esai secara lengkap..."
+                placeholder={
+                  "Contoh:\nAnalisis UML\n\nDeskripsi studi kasus...\n\nPertanyaan:\n1. Identifikasi aktor...\n2. Analisis kebutuhan..."
+                }
                 className="w-full rounded-2xl border border-slate-200 bg-[#F8FAFE] p-3.5 text-sm text-[#1E293B] focus:border-[#6675F7] focus:bg-white focus:outline-none"
               />
               <div className="flex flex-wrap items-center justify-between gap-3">

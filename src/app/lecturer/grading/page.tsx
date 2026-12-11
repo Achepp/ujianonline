@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { AppShell } from "@/components/ui/AppShell";
+import { FormattedQuestionText } from "@/components/exam/FormattedQuestionText";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { Modal } from "@/components/ui/Modal";
 import { getLecturerNavItems } from "@/components/lecturer/lecturer-nav";
@@ -383,9 +384,11 @@ export default function GradingDashboardPage() {
                     Soal #{it.question.question_order} (Bobot{" "}
                     {it.question.weight}%)
                   </p>
-                  <p className="mt-1 text-sm font-semibold text-[#1E293B]">
-                    {it.question.question_text}
-                  </p>
+                  <FormattedQuestionText
+                    text={it.question.question_text}
+                    variant="compact"
+                    className="mt-2"
+                  />
                 </div>
 
                 <div className="rounded-xl bg-white p-3.5 text-sm leading-relaxed text-[#334155] border border-slate-100">

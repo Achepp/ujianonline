@@ -18,6 +18,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import type { EditorActivityType } from "@/components/exam/EssayEditor";
+import { FormattedQuestionText } from "@/components/exam/FormattedQuestionText";
 import { QuestionNavigator } from "@/components/exam/QuestionNavigator";
 import { Modal } from "@/components/ui/Modal";
 import { formatDurationSeconds, formatTimeID, stripHtml } from "@/lib/utils";
@@ -1201,7 +1202,7 @@ export default function ExamWorkspacePage() {
                   onDragStart={(e) => e.preventDefault()}
                   className="exam-question-protected select-none rounded-2xl border border-slate-200/80 bg-white p-6 shadow-xs"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-bold uppercase tracking-wide text-[#5363EA]">
                         Soal Nomor {currentQuestion.question_order} dari{" "}
@@ -1245,12 +1246,11 @@ export default function ExamWorkspacePage() {
                       </button>
                     </div>
                   </div>
-                  <p
-                    draggable={false}
-                    className="mt-3 select-none text-base font-semibold leading-relaxed text-[#1E293B] sm:text-lg"
-                  >
-                    {currentQuestion.question_text}
-                  </p>
+                  <FormattedQuestionText
+                    text={currentQuestion.question_text}
+                    protectedContent
+                    className="mt-5"
+                  />
                 </div>
 
                 <EssayEditor
